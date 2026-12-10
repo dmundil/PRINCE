@@ -1,0 +1,38 @@
+# Dependabot öffnet automatisch PRs für veraltete oder unsichere Abhängigkeiten.
+# Sicherheitsupdates kommen sofort, normale Updates einmal pro Woche gebündelt.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    ignore:
+      # Nur LTS-Linien: Major-Sprünge (z. B. auf 27) bewusst von Hand
+      - dependency-name: node
+        update-types: [version-update:semver-major]

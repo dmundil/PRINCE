@@ -20,15 +20,19 @@ cp .env.example .env
 npx @anthropic-ai/claude-code setup-token   # Token in .env als CLAUDE_CODE_OAUTH_TOKEN eintragen
 docker compose up -d --build
 docker compose logs -f prince               # QR-Code scannen: WhatsApp > Verknüpfte Geräte
+                                            # oder mit WHATSAPP_PHONE: 8-stelligen Kopplungscode eingeben
 ```
 Danach schreibst du in WhatsApp in den Chat mit dir selbst. Antworten von PRINCE beginnen mit 🤖.
 
 ## Lokal ohne WhatsApp
 ```sh
-npm install
+npm install     # Node 26 (siehe .nvmrc)
 npm run dev     # Konsolen-Kanal
 npm test
 ```
+
+## Sicherheit
+Automatische Checks (Dependabot, npm audit, CodeQL, Image-Scan) und den wöchentlichen Server-Check per WhatsApp beschreibt [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Hinweise
 - Die WhatsApp-Anbindung nutzt [Baileys](https://github.com/WhiskeySockets/Baileys), eine inoffizielle Schnittstelle.

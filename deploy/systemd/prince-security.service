@@ -1,0 +1,9 @@
+[Unit]
+Description=PRINCE wöchentlicher Sicherheitscheck
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=__PRINCE_DIR__
+ExecStart=__PRINCE_DIR__/scripts/security-check.sh

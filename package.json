@@ -9,7 +9,11 @@
     "start": "tsx src/main.ts",
     "dev": "PRINCE_CHANNEL=console tsx src/main.ts",
     "test": "vitest run",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "audit": "npm audit --omit=dev --audit-level=high"
+  },
+  "engines": {
+    "node": ">=26"
   },
   "repository": {
     "type": "git",
@@ -26,15 +30,17 @@
     "better-sqlite3": "^12.11.1",
     "croner": "^11.1.0",
     "pino": "^10.4.0",
+    "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0",
+    "tsx": "^4.23.15",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.12",
+    "@types/qrcode": "^1.5.6",
     "@types/qrcode-terminal": "^0.12.2",
-    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },

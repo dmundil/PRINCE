@@ -1,0 +1,8 @@
+# Grype-Ausnahmen. Jede Ausnahme braucht eine Begründung.
+ignore:
+  # Falsch-Positiv: Grype hält unser eigenes Paket "prince" für das gleichnamige npm-Paket
+  # (PrinceXML-Wrapper, https://www.npmjs.com/package/prince), das diese Lücke hat.
+  - vulnerability: GHSA-cr79-9pwf-r6f5
+    package:
+      name: prince
+      type: npm

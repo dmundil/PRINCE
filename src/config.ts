@@ -12,5 +12,7 @@ export const config = {
   webhookSecret: process.env.WEBHOOK_SECRET ?? '',
   maxConcurrentRuns: Number(process.env.MAX_CONCURRENT_RUNS ?? 1),
   approvalTimeoutMs: Number(process.env.APPROVAL_TIMEOUT_MIN ?? 30) * 60_000,
+  whatsappPhone: process.env.WHATSAPP_PHONE?.replace(/\D/g, '') || undefined,
+  pairToken: process.env.PAIR_TOKEN || undefined,
   timezone: process.env.TZ ?? 'Europe/Berlin',
 };

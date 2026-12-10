@@ -1,0 +1,10 @@
+[Unit]
+Description=PRINCE Sicherheitscheck jeden Montag um 8 Uhr
+
+[Timer]
+OnCalendar=Mon *-*-* 08:00:00
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target
