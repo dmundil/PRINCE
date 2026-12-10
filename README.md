@@ -1,5 +1,7 @@
 # PRINCE
 
+[![CI](https://github.com/dmundil/PRINCE/actions/workflows/ci.yml/badge.svg)](https://github.com/dmundil/PRINCE/actions/workflows/ci.yml)
+
 Open-Source-Harness für **proaktive Agents**, die per WhatsApp mit dir sprechen.
 Läuft mit dem [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk) über dein Claude-Abo.
 Architektur: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
