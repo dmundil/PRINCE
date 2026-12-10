@@ -25,8 +25,10 @@ export class WhatsAppChannel implements MessagingChannel {
   private sentIds = new Set<string>();
   private state = 'getrennt';
   private onMessage?: (m: InboundMessage) => void;
+  private pairingRequested = false;
 
-  constructor(private authDir: string) {}
+  /** phoneNumber: optional, z. B. "49171…". Dann wird statt QR ein Kopplungscode ausgegeben. */
+  constructor(private authDir: string, private phoneNumber?: string) {}
 
   async start(onMessage: (m: InboundMessage) => void) {
     this.onMessage = onMessage;
@@ -51,7 +53,23 @@ export class WhatsAppChannel implements MessagingChannel {
     sock.ev.on('creds.update', saveCreds);
 
     sock.ev.on('connection.update', (u) => {
-      if (u.qr) {
+      if (u.qr && this.phoneNumber && !state.creds.registered) {
+        if (!this.pairingRequested) {
+          this.pairingRequested = true;
+          this.state = 'wartet auf Kopplungscode';
+          sock
+            .requestPairingCode(this.phoneNumber)
+            .then((code) => {
+              const pretty = code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+              log(`WhatsApp-Kopplungscode: ${pretty}`);
+              log('WhatsApp > Verknüpfte Geräte > Gerät hinzufügen > „Stattdessen mit Telefonnummer verknüpfen“ und Code eingeben.');
+            })
+            .catch((e) => {
+              this.pairingRequested = false;
+              logError('Kopplungscode fehlgeschlagen', e);
+            });
+        }
+      } else if (u.qr) {
         this.state = 'wartet auf QR-Scan';
         log('WhatsApp: QR-Code mit WhatsApp > Verknüpfte Geräte > Gerät hinzufügen scannen:');
         qrcode.generate(u.qr, { small: true });
@@ -75,6 +93,7 @@ export class WhatsAppChannel implements MessagingChannel {
           return;
         }
         this.state = 'verbinde neu';
+        this.pairingRequested = false;
         log('WhatsApp getrennt (Code', code, '), verbinde neu …');
         setTimeout(() => this.connect().catch((e) => logError('WhatsApp reconnect', e)), 3000);
       }

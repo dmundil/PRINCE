@@ -14,7 +14,7 @@ import { log, logError } from './log.ts';
 const store = new Store(path.join(config.dataDir, 'prince.db'));
 const agents = new AgentRegistry(config.agentsDir);
 const channel: MessagingChannel =
-  process.env.PRINCE_CHANNEL === 'console' ? new ConsoleChannel() : new WhatsAppChannel(path.join(config.dataDir, 'wa-auth'));
+  process.env.PRINCE_CHANNEL === 'console' ? new ConsoleChannel() : new WhatsAppChannel(path.join(config.dataDir, 'wa-auth'), config.whatsappPhone);
 const gate = new ApprovalGate(store, channel, config.approvalTimeoutMs);
 const crons = new CronTriggers(agents, store, config.timezone);
 const runner = new Runner({ store, channel, gate, agents, onAgentsChanged: () => crons.reload() });

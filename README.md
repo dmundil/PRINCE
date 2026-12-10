@@ -18,6 +18,7 @@ cp .env.example .env
 npx @anthropic-ai/claude-code setup-token   # Token in .env als CLAUDE_CODE_OAUTH_TOKEN eintragen
 docker compose up -d --build
 docker compose logs -f prince               # QR-Code scannen: WhatsApp > Verknüpfte Geräte
+                                            # oder mit WHATSAPP_PHONE: 8-stelligen Kopplungscode eingeben
 ```
 Danach schreibst du in WhatsApp in den Chat mit dir selbst. Antworten von PRINCE beginnen mit 🤖.
 
