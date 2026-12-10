@@ -27,6 +27,8 @@ export class WhatsAppChannel implements MessagingChannel {
   private state = 'getrennt';
   private onMessage?: (m: InboundMessage) => void;
   private pairingRequested = false;
+  /** Aktueller QR-String (für die Kopplungsseite), undefined wenn keiner aktiv. */
+  currentQr?: string;
 
   /** phoneNumber: optional, z. B. "49171…". Dann wird statt QR ein Kopplungscode ausgegeben. */
   constructor(private authDir: string, private phoneNumber?: string) {}
@@ -50,6 +52,7 @@ export class WhatsAppChannel implements MessagingChannel {
       logger: pino({ level: process.env.WA_LOG_LEVEL ?? 'warn' }) as any,
       markOnlineOnConnect: false,
       syncFullHistory: false,
+      qrTimeout: 60_000,
     });
     this.sock = sock;
     sock.ev.on('creds.update', saveCreds);
@@ -73,11 +76,13 @@ export class WhatsAppChannel implements MessagingChannel {
         }
         // Weitere QR-Events auf demselben Socket bedeuten: Code noch nicht eingegeben oder abgelehnt.
       } else if (u.qr) {
+        this.currentQr = u.qr;
         this.state = 'wartet auf QR-Scan';
         log('WhatsApp: QR-Code mit WhatsApp > Verknüpfte Geräte > Gerät hinzufügen scannen:');
         qrcode.generate(u.qr, { small: true });
       }
       if (u.connection === 'open') {
+        this.currentQr = undefined;
         this.state = 'verbunden';
         const me = sock.user;
         this.ownJids.clear();
@@ -96,6 +101,7 @@ export class WhatsAppChannel implements MessagingChannel {
           return;
         }
         this.state = 'verbinde neu';
+        this.currentQr = undefined;
         this.pairingRequested = false;
         log('WhatsApp getrennt (Code', code, '), verbinde neu …');
         setTimeout(() => this.connect().catch((e) => logError('WhatsApp reconnect', e)), 3000);

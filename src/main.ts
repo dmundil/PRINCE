@@ -77,7 +77,11 @@ async function main() {
   }
   if (!agents.get('chat')) throw new Error(`agents/chat.md fehlt in ${config.agentsDir}`);
   crons.reload();
-  if (config.webhookSecret) startWebhooks(config.webhookPort, config.webhookSecret, agents, store);
+  const pairing = channel instanceof WhatsAppChannel && config.pairToken
+    ? { token: config.pairToken, qr: () => channel.currentQr, status: () => channel.status() }
+    : undefined;
+  if (config.webhookSecret || pairing) startWebhooks(config.webhookPort, config.webhookSecret, agents, store, pairing);
+  if (pairing) log(`Kopplungsseite: /pair/<PAIR_TOKEN> auf Port ${config.webhookPort}`);
   await channel.start((m) => void onMessage(m.text).catch((e) => logError('onMessage', e)));
   setInterval(pump, 2000);
   log('PRINCE läuft.');
