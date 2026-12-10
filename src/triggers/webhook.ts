@@ -59,6 +59,8 @@ export function startWebhooks(port: number, secret: string, agents: AgentRegistr
       res.writeHead(401).end();
       return;
     }
+    // Neu angelegte Agent-Dateien (z. B. per harden-server.sh) ohne Neustart erkennen
+    if (!agents.get(m[1])) agents.reload();
     if (!agents.get(m[1]) || m[1] === 'chat') {
       res.writeHead(404).end('unknown agent');
       return;
