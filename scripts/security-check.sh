@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Wöchentlicher Sicherheitscheck für den PRINCE-Server.
-# Sammelt Befunde (OS-Updates, Image-Lücken, npm-Lücken, SSH, offene Ports) und schickt sie
+# Sammelt Befunde (OS-Updates, Lücken im Image inkl. npm-Pakete, SSH, offene Ports) und schickt sie
 # an den PRINCE-Agent "security", der sie verständlich per WhatsApp meldet.
 # Aufruf: sudo scripts/security-check.sh [--dry-run]   (--dry-run gibt den Bericht nur aus)
 set -uo pipefail
@@ -63,11 +63,9 @@ if [ -n "$cid" ]; then
   img="$(docker inspect --format '{{.Image}}' "$cid")"
   say "Image: $img (gebaut $(docker inspect --format '{{.Created}}' "$img" | cut -c1-10))"
   say "Bekannte Lücken mit verfügbarem Fix, Schweregrad High/Critical (Grype):"
-  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$GRYPE_IMAGE" "$img" \
-      --only-fixed -o table 2>/dev/null | awk 'NR==1 || /High|Critical/' | head -40 | sed 's/^/  /' >>"$out" \
+  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/.grype.yaml:/grype.yaml:ro" \
+      "$GRYPE_IMAGE" "$img" -c /grype.yaml --only-fixed -o table 2>/dev/null | awk 'NR==1 || /High|Critical/' | head -40 | sed 's/^/  /' >>"$out" \
     || say "  Grype-Scan fehlgeschlagen"
-  say "npm audit im Container:"
-  docker compose exec -T prince npm audit --omit=dev 2>&1 | tail -25 | sed 's/^/  /' >>"$out"
 else
   say "PRINCE-Container läuft nicht!"
 fi

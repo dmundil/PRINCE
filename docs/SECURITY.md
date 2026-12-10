@@ -11,11 +11,13 @@ Ziel: Sicherheitsprobleme fallen automatisch auf und landen verständlich per Wh
 | GitHub | [CodeQL](https://docs.github.com/de/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning-with-codeql) prüft den eigenen Code | jeder PR + montags | Tab *Security* im Repo |
 | GitHub | Image-Scan mit [Grype](https://github.com/anchore/grype) (Betriebssystem + Pakete im Container) | PRs am Dockerfile/Lockfile + montags | roter Workflow-Status |
 | Server | `unattended-upgrades` spielt Sicherheitsupdates des Betriebssystems ein ([Debian-Wiki](https://wiki.debian.org/UnattendedUpgrades)) | täglich | im Wochenbericht |
-| Server | `scripts/security-check.sh` prüft OS-Updates, nötige Neustarts, SSH-Einstellungen, offene Ports, Lücken im laufenden Image und `npm audit` | montags 8 Uhr (systemd-Timer) | **WhatsApp**, Agent `security` mit Ampel 🟢🟡🔴 |
+| Server | `scripts/security-check.sh` prüft OS-Updates, nötige Neustarts, SSH-Einstellungen, offene Ports, Lücken im laufenden Image (Betriebssystem und npm-Pakete) | montags 8 Uhr (systemd-Timer) | **WhatsApp**, Agent `security` mit Ampel 🟢🟡🔴 |
 
 Warum Grype statt Trivy: Die Trivy-GitHub-Action wurde im März 2026 kompromittiert
 ([GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)).
-Alle GitHub Actions sind deshalb zusätzlich auf Commit-SHAs gepinnt.
+Alle GitHub Actions sind deshalb zusätzlich auf Commit-SHAs gepinnt. Ausnahmen für Falsch-Positive stehen mit Begründung in `.grype.yaml`.
+
+Das Image spielt beim Bauen die Debian-Sicherheitsupdates ein und enthält kein npm mehr (nicht nötig zur Laufzeit). Wöchentlich neu bauen hält es aktuell: `docker compose up -d --build`.
 
 ## Einrichtung auf dem Server (einmalig)
 
