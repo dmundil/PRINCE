@@ -1,0 +1,11 @@
+services:
+  prince:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+      - ./agents-live:/app/agents
+      - ./workspace:/app/workspace
+    ports:
+      - "127.0.0.1:${WEBHOOK_PORT:-8787}:${WEBHOOK_PORT:-8787}"

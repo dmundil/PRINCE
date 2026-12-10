@@ -1,6 +1,37 @@
 # PRINCE
 
-Open-Source-Harness für proaktive Agents, die per WhatsApp mit dir sprechen.
-Läuft mit dem Claude Agent SDK über dein Claude-Abo.
+Open-Source-Harness für **proaktive Agents**, die per WhatsApp mit dir sprechen.
+Läuft mit dem [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk) über dein Claude-Abo.
+Architektur: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-Status: in Planung. Siehe [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## Was es kann (MVP)
+- **WhatsApp-Kanal** über deine eigene Nummer (Chat „Nachricht an dich selbst“), gekoppelt per QR-Code.
+- **Agents als Markdown-Dateien** in `agents/` (Frontmatter + Prompt), mit Cron-Zeitplan.
+- **Per Chat verwaltbar:** „Lass uns mein Morgen-Briefing besprechen“ – der chat-Agent passt `agents/briefing.md` an.
+- **Freigaben:** Tools mit Außenwirkung fragen per WhatsApp nach („ja 12“ / „nein 12“).
+- **Gedächtnis** (SQLite FTS), Erinnerungen, Webhooks (`POST /hooks/:agent`).
+- Befehle: `/status`, `/neu`, `/hilfe`.
+
+## Start mit Docker
+```sh
+cp .env.example .env
+npx @anthropic-ai/claude-code setup-token   # Token in .env als CLAUDE_CODE_OAUTH_TOKEN eintragen
+docker compose up -d --build
+docker compose logs -f prince               # QR-Code scannen: WhatsApp > Verknüpfte Geräte
+```
+Danach schreibst du in WhatsApp in den Chat mit dir selbst. Antworten von PRINCE beginnen mit 🤖.
+
+## Lokal ohne WhatsApp
+```sh
+npm install
+npm run dev     # Konsolen-Kanal
+npm test
+```
+
+## Hinweise
+- Die WhatsApp-Anbindung nutzt [Baileys](https://github.com/WhiskeySockets/Baileys), eine inoffizielle Schnittstelle.
+  Sie kann nach WhatsApp-Updates brechen, und Account-Einschränkungen sind möglich.
+- Die Nutzung zählt gegen das Limit deines Claude-Abos
+  ([Anthropic-Hilfe](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)).
+
+Lizenz: Apache-2.0
