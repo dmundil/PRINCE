@@ -1,0 +1,37 @@
+name: Security-Scan
+
+# Baut das Docker-Image und sucht mit Grype nach bekannten Lücken (Betriebssystem + npm-Pakete).
+# Läuft wöchentlich, damit neu bekannt gewordene Lücken auch ohne Code-Änderung auffallen.
+on:
+  pull_request:
+    paths: [Dockerfile, package.json, package-lock.json, .github/workflows/security.yml]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "43 4 * * 1" # montags 04:43 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image bauen
+        run: docker build --pull -t prince:scan .
+
+      # Bewusst Grype statt Trivy: trivy-action wurde im März 2026 kompromittiert (GHSA-69fq-xp46-6x23).
+      - name: Image scannen (Grype)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: prince:scan
+          only-fixed: true
+          severity-cutoff: high
+          fail-build: true
+          output-format: table

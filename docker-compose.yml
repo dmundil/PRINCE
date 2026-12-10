@@ -2,6 +2,9 @@ services:
   prince:
     build: .
     restart: unless-stopped
+    # Härtung: Prozesse im Container können keine zusätzlichen Rechte erlangen (z. B. über setuid)
+    security_opt:
+      - no-new-privileges:true
     env_file: .env
     volumes:
       - ./data:/app/data

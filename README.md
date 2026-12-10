@@ -25,10 +25,13 @@ Danach schreibst du in WhatsApp in den Chat mit dir selbst. Antworten von PRINCE
 
 ## Lokal ohne WhatsApp
 ```sh
-npm install
+npm install     # Node 26 (siehe .nvmrc)
 npm run dev     # Konsolen-Kanal
 npm test
 ```
+
+## Sicherheit
+Automatische Checks (Dependabot, npm audit, CodeQL, Image-Scan) und den wöchentlichen Server-Check per WhatsApp beschreibt [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Hinweise
 - Die WhatsApp-Anbindung nutzt [Baileys](https://github.com/WhiskeySockets/Baileys), eine inoffizielle Schnittstelle.

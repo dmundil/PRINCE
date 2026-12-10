@@ -1,4 +1,5 @@
-FROM node:22-bookworm-slim
+# Node 26 = aktuelle Active-LTS (https://nodejs.org/en/about/previous-releases), Debian 13 "trixie"
+FROM node:26-trixie-slim
 WORKDIR /app
 ENV NODE_ENV=production \
     PRINCE_HOME=/app \

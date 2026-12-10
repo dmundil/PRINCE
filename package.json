@@ -9,7 +9,11 @@
     "start": "tsx src/main.ts",
     "dev": "PRINCE_CHANNEL=console tsx src/main.ts",
     "test": "vitest run",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "audit": "npm audit --omit=dev --audit-level=high"
+  },
+  "engines": {
+    "node": ">=26"
   },
   "repository": {
     "type": "git",

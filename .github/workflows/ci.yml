@@ -15,18 +15,21 @@ permissions:
 
 jobs:
   test:
-    name: Typecheck & Tests (Node ${{ matrix.node }})
+    name: Typecheck, Tests & Audit (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # 22 entspricht dem Docker-Image (node:22-bookworm-slim)
-        node: [22, 24]
+        # 26 = Active LTS und entspricht dem Docker-Image (node:26-trixie-slim)
+        node: [26]
     steps:
-      - uses: actions/checkout@v6
+      # Actions sind auf Commit-SHAs gepinnt (Schutz vor umgebogenen Tags); Dependabot hält sie aktuell.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -39,3 +42,6 @@ jobs:
 
       - name: Tests
         run: npm test
+
+      - name: Sicherheitslücken in Abhängigkeiten (npm audit)
+        run: npm run audit
