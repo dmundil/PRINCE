@@ -15,7 +15,7 @@ const PAIR_PAGE = `<!doctype html><html lang="de"><meta charset="utf-8">
 <p>WhatsApp auf dem Handy → Einstellungen → <b>Verknüpfte Geräte</b> → <b>Gerät hinzufügen</b> → diesen Code scannen.</p>
 <div id="qr"></div><p id="s">lädt …</p>
 <script>
-async function tick(){try{const r=await fetch(location.pathname.replace(/\/$/,'')+'/state',{cache:'no-store'});const j=await r.json();
+async function tick(){try{const base=location.pathname.endsWith('/')?location.pathname:location.pathname+'/';const r=await fetch(base+'state',{cache:'no-store'});const j=await r.json();
 document.getElementById('qr').innerHTML=j.svg||'';document.getElementById('s').textContent=j.svg?'Der Code erneuert sich automatisch.':j.status;}catch(e){}}
 tick();setInterval(tick,3000);
 </script></html>`;
