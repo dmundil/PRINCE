@@ -1,0 +1,81 @@
+import { describe, it, expect } from 'vitest';
+import { parseEvents, buildIcs, toUtc, icloudConfig } from '../src/integrations/icloud.ts';
+import { normalizePhone } from '../src/channel/whatsapp.ts';
+import { integrationTools } from '../src/tools/integrations.ts';
+import { ApprovalGate } from '../src/gate/approval.ts';
+import { Store } from '../src/store/db.ts';
+import type { MessagingChannel } from '../src/channel/types.ts';
+
+describe('iCloud-Kalender', () => {
+  it('rechnet Ortszeit in UTC um (Winter und Sommer)', () => {
+    expect(toUtc('2026-12-11T09:30', 'Europe/Berlin').toISOString()).toBe('2026-12-11T08:30:00.000Z');
+    expect(toUtc('2026-07-01T09:30', 'Europe/Berlin').toISOString()).toBe('2026-07-01T07:30:00.000Z');
+    expect(toUtc('2026-07-01T09:30:00Z', 'Europe/Berlin').toISOString()).toBe('2026-07-01T09:30:00.000Z');
+  });
+
+  it('baut iCalendar und liest es wieder', () => {
+    const ics = buildIcs({ uid: 'u1', title: 'Zahnarzt, Kontrolle', start: new Date('2026-12-11T08:30:00Z'), end: new Date('2026-12-11T09:00:00Z'), location: 'Köln' });
+    expect(parseEvents(ics)).toEqual([
+      { title: 'Zahnarzt, Kontrolle', start: '2026-12-11T08:30:00Z', end: '2026-12-11T09:00:00Z', location: 'Köln', allDay: false },
+    ]);
+  });
+
+  it('erkennt ganztägige Termine', () => {
+    const ics = 'BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261224\r\nDTEND;VALUE=DATE:20261225\r\nSUMMARY:Heilig\r\n abend\r\nEND:VEVENT';
+    expect(parseEvents(ics)[0]).toMatchObject({ title: 'Heiligabend', start: '2026-12-24', allDay: true });
+  });
+
+  it('ist ohne Zugangsdaten aus', () => {
+    expect(icloudConfig({})).toBeUndefined();
+    expect(icloudConfig({ ICLOUD_USER: 'a@icloud.com', ICLOUD_APP_PASSWORD: 'x', MAIL_FROM: 'me@example.org' })?.from).toBe('me@example.org');
+  });
+});
+
+describe('WhatsApp an andere', () => {
+  it('normalisiert Nummern', () => {
+    expect(normalizePhone('+49 171 1234567')).toBe('491711234567');
+    expect(normalizePhone('0049 171-1234567')).toBe('491711234567');
+    expect(normalizePhone('0171 1234567')).toBe('491711234567');
+    expect(normalizePhone('abc')).toBeUndefined();
+  });
+
+  const setup = (env: Record<string, string>) => {
+    const own: string[] = [];
+    const others: string[] = [];
+    const channel: MessagingChannel = {
+      start: async () => {},
+      send: async (t) => void own.push(t),
+      status: () => 'fake',
+      sendToNumber: async (p, t) => (others.push(`${p}: ${t}`), p),
+    };
+    const store = new Store(':memory:');
+    const gate = new ApprovalGate(store, channel, 60_000);
+    const tools = integrationTools({ store, channel, gate, agents: {} as any, onAgentsChanged: () => {} }, 'chat', env);
+    return { own, others, gate, tools };
+  };
+
+  it('ist standardmäßig aus', () => {
+    expect(setup({}).tools.find((t) => t.name === 'whatsapp_send')).toBeUndefined();
+  });
+
+  it('sendet erst nach Freigabe', async () => {
+    const { own, others, gate, tools } = setup({ WHATSAPP_SEND_TO_OTHERS: '1' });
+    const send = tools.find((t) => t.name === 'whatsapp_send')!;
+    const p = send.handler({ phone: '+491711234567', name: 'Leonie', text: 'Bin gleich da' }, {});
+    await new Promise((r) => setTimeout(r, 0));
+    expect(others).toEqual([]);
+    expect(own[0]).toContain('WhatsApp an Leonie');
+    expect(gate.handleReply('ja')).toBe(true);
+    expect((await p).content[0].text).toBe('gesendet');
+    expect(others).toEqual(['+491711234567: Bin gleich da']);
+  });
+
+  it('sendet nicht bei Ablehnung', async () => {
+    const { others, gate, tools } = setup({ WHATSAPP_SEND_TO_OTHERS: '1' });
+    const p = tools.find((t) => t.name === 'whatsapp_send')!.handler({ phone: '0171 1', name: '', text: 'x' }, {});
+    await new Promise((r) => setTimeout(r, 0));
+    gate.handleReply('nein');
+    expect((await p).content[0].text).toContain('abgelehnt');
+    expect(others).toEqual([]);
+  });
+});
