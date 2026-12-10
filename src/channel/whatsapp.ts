@@ -5,6 +5,7 @@ import makeWASocket, {
   useMultiFileAuthState,
   type WASocket,
 } from '@whiskeysockets/baileys';
+import fs from 'node:fs';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
 import type { InboundMessage, MessagingChannel } from './types.ts';
@@ -40,12 +41,13 @@ export class WhatsAppChannel implements MessagingChannel {
   }
 
   private async connect() {
+    this.discardUnpairedAuth();
     const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
     const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
     const sock = makeWASocket({
       auth: state,
       version,
-      logger: pino({ level: 'silent' }) as any,
+      logger: pino({ level: process.env.WA_LOG_LEVEL ?? 'warn' }) as any,
       markOnlineOnConnect: false,
       syncFullHistory: false,
     });
@@ -53,7 +55,7 @@ export class WhatsAppChannel implements MessagingChannel {
     sock.ev.on('creds.update', saveCreds);
 
     sock.ev.on('connection.update', (u) => {
-      if (u.qr && this.phoneNumber && !state.creds.registered) {
+      if (u.qr && this.phoneNumber && !state.creds.account) {
         if (!this.pairingRequested) {
           this.pairingRequested = true;
           this.state = 'wartet auf Kopplungscode';
@@ -69,6 +71,7 @@ export class WhatsAppChannel implements MessagingChannel {
               logError('Kopplungscode fehlgeschlagen', e);
             });
         }
+        // Weitere QR-Events auf demselben Socket bedeuten: Code noch nicht eingegeben oder abgelehnt.
       } else if (u.qr) {
         this.state = 'wartet auf QR-Scan';
         log('WhatsApp: QR-Code mit WhatsApp > Verknüpfte Geräte > Gerät hinzufügen scannen:');
@@ -113,6 +116,24 @@ export class WhatsAppChannel implements MessagingChannel {
         this.onMessage?.({ text, at: Number(m.messageTimestamp ?? 0) * 1000 || Date.now() });
       }
     });
+  }
+
+  /**
+   * Zugangsdaten aus einem nie abgeschlossenen Kopplungsversuch (kein `account`) führen beim
+   * nächsten Start zu Login-Fehlern. Solche Reste werden beiseitegelegt, damit frisch gekoppelt wird.
+   */
+  private discardUnpairedAuth() {
+    const credsFile = `${this.authDir}/creds.json`;
+    if (!fs.existsSync(credsFile)) return;
+    try {
+      const creds = JSON.parse(fs.readFileSync(credsFile, 'utf8'));
+      if (creds.account) return;
+    } catch {
+      // unlesbar → ebenfalls verwerfen
+    }
+    const target = `${this.authDir}.unpaired-${Date.now()}`;
+    fs.renameSync(this.authDir, target);
+    log(`WhatsApp: unvollständige Kopplung verworfen (${target}). Starte frisch.`);
   }
 
   async send(text: string) {
