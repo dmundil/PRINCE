@@ -90,7 +90,7 @@ export class WhatsAppChannel implements MessagingChannel {
       }
       if (u.connection === 'close') {
         const code = (u.lastDisconnect?.error as any)?.output?.statusCode;
-        if (code === DisconnectReason.loggedOut) {
+        if (code === DisconnectReason.loggedOut && state.creds.account) {
           this.state = 'abgemeldet (data/wa-auth löschen und neu koppeln)';
           logError('WhatsApp: abgemeldet. Kopplung neu nötig.');
           return;
