@@ -66,7 +66,7 @@ describe('WhatsApp an andere', () => {
     expect(others).toEqual([]);
     expect(own[0]).toContain('WhatsApp an Leonie');
     expect(gate.handleReply('ja')).toBe(true);
-    expect((await p).content[0].text).toBe('gesendet');
+    expect(((await p).content[0] as any).text).toBe('gesendet');
     expect(others).toEqual(['+491711234567: Bin gleich da']);
   });
 
@@ -75,7 +75,7 @@ describe('WhatsApp an andere', () => {
     const p = tools.find((t) => t.name === 'whatsapp_send')!.handler({ phone: '0171 1', name: '', text: 'x' }, {});
     await new Promise((r) => setTimeout(r, 0));
     gate.handleReply('nein');
-    expect((await p).content[0].text).toContain('abgelehnt');
+    expect(((await p).content[0] as any).text).toContain('abgelehnt');
     expect(others).toEqual([]);
   });
 });
