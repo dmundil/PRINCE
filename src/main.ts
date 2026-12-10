@@ -14,7 +14,7 @@ import { log, logError } from './log.ts';
 const store = new Store(path.join(config.dataDir, 'prince.db'));
 const agents = new AgentRegistry(config.agentsDir);
 const channel: MessagingChannel =
-  process.env.PRINCE_CHANNEL === 'console' ? new ConsoleChannel() : new WhatsAppChannel(path.join(config.dataDir, 'wa-auth'));
+  process.env.PRINCE_CHANNEL === 'console' ? new ConsoleChannel() : new WhatsAppChannel(path.join(config.dataDir, 'wa-auth'), config.whatsappPhone);
 const gate = new ApprovalGate(store, channel, config.approvalTimeoutMs);
 const crons = new CronTriggers(agents, store, config.timezone);
 const runner = new Runner({ store, channel, gate, agents, onAgentsChanged: () => crons.reload() });
@@ -77,7 +77,11 @@ async function main() {
   }
   if (!agents.get('chat')) throw new Error(`agents/chat.md fehlt in ${config.agentsDir}`);
   crons.reload();
-  if (config.webhookSecret) startWebhooks(config.webhookPort, config.webhookSecret, agents, store);
+  const pairing = channel instanceof WhatsAppChannel && config.pairToken
+    ? { token: config.pairToken, qr: () => channel.currentQr, status: () => channel.status() }
+    : undefined;
+  if (config.webhookSecret || pairing) startWebhooks(config.webhookPort, config.webhookSecret, agents, store, pairing);
+  if (pairing) log(`Kopplungsseite: /pair/<PAIR_TOKEN> auf Port ${config.webhookPort}`);
   await channel.start((m) => void onMessage(m.text).catch((e) => logError('onMessage', e)));
   setInterval(pump, 2000);
   log('PRINCE läuft.');
