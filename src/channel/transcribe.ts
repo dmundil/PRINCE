@@ -72,12 +72,13 @@ export class Transcriber {
   }
 }
 
-/** Entfernt Leerzeilen und Whisper-Markierungen wie "[BLANK_AUDIO]" oder "(Musik)". */
+/** Entfernt Leerzeilen und Whisper-Markierungen wie "[BLANK_AUDIO]", "(Musik)" oder "*Piepsen*". */
 export function cleanTranscript(raw: string): string {
   return raw
     .split('\n')
     .map((l) => l.replace(/\[[A-Z_ ]+\]/g, '').trim())
-    .filter((l) => l && !/^[([][^)\]]*[)\]]$/.test(l))
+    // Geräusch-Markierungen wie "(Musik)", "[Applaus]" oder "*Piepsen*" sind kein gesprochener Text
+    .filter((l) => l && !/^(\([^)]*\)|\[[^\]]*\]|\*[^*]*\*)$/.test(l))
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim();

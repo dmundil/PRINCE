@@ -18,6 +18,8 @@ describe('cleanTranscript', () => {
   it('entfernt Whisper-Markierungen und fügt Zeilen zusammen', () => {
     expect(cleanTranscript('\n Kauf bitte Milch\n [BLANK_AUDIO]\n und Brot. \n(Musik)\n')).toBe('Kauf bitte Milch und Brot.');
     expect(cleanTranscript('[BLANK_AUDIO]\n')).toBe('');
+    expect(cleanTranscript(' *Piepsen*\n')).toBe('');
+    expect(cleanTranscript('Das ist *wirklich* wichtig')).toBe('Das ist *wirklich* wichtig');
   });
   it('kennzeichnet Sprachnachrichten für den Agent', () => {
     expect(voiceForAgent('Hallo')).toMatch(/^\[Sprachnachricht.*\]\nHallo$/);
