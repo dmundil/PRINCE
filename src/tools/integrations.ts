@@ -19,6 +19,19 @@ const safe =
     }
   };
 
+/** Gruppennamen vergleichbar machen: Unicode normalisieren, Leerzeichen trimmen/zusammenfassen, klein. */
+export const normName = (n: string) => n.normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('de');
+
+/** ID schlägt Namen; exakter Name (normalisiert) schlägt Teiltreffer. */
+export function findGroup<G extends { jid: string; name: string }>(groups: G[], q: { id?: string; name?: string }): G[] {
+  const id = q.id?.trim();
+  if (id) return groups.filter((g) => g.jid === id || g.jid === `${id}@g.us`);
+  const n = normName(q.name ?? '');
+  if (!n) return [];
+  const exact = groups.filter((g) => normName(g.name) === n);
+  return exact.length ? exact : groups.filter((g) => normName(g.name).includes(n));
+}
+
 /** Tageszähler für WhatsApp-Nachrichten an andere (Schutz vor Sperren). */
 const waSent = { day: '', count: 0 };
 
@@ -129,23 +142,31 @@ export function integrationTools(deps: HarnessDeps, agentName: string, env = pro
     const listGroups = channel.listGroups?.bind(channel);
     const sendToGroup = channel.sendToGroup?.bind(channel);
     if (listGroups && sendToGroup) {
-      const findGroup = async (name: string) => {
-        const groups = await listGroups();
-        const n = name.trim().toLowerCase();
-        const exact = groups.filter((g) => g.name.toLowerCase() === n);
-        return exact.length ? exact : groups.filter((g) => g.name.toLowerCase().includes(n));
-      };
       tools.push(
-        tool('whatsapp_groups', 'Listet die WhatsApp-Gruppen des Nutzers (Namen).', {}, safe(async () => text((await listGroups()).map((g) => `- ${g.name}`).join('\n') || '(keine Gruppen)'))),
+        tool(
+          'whatsapp_groups',
+          'Listet die WhatsApp-Gruppen des Nutzers mit Name und stabiler ID. Optional nach Namen filtern.',
+          { filter: z.string().default('') },
+          safe(async ({ filter }) => {
+            const f = normName(filter);
+            const groups = (await listGroups()).filter((g) => !f || normName(g.name).includes(f));
+            return text(groups.map((g) => `- ${g.name.trim()} (id: ${g.jid})`).join('\n') || '(keine Gruppen)');
+          }),
+        ),
         tool(
           'whatsapp_send_group',
-          'Schreibt in deinem Namen eine Nachricht in eine WhatsApp-Gruppe (Name wie in whatsapp_groups). ' +
-            'Jede einzelne Nachricht braucht die Freigabe des Nutzers; das Tool fragt automatisch.',
-          { group: z.string().describe('Gruppenname'), text: z.string() },
-          safe(async ({ group, text: msg }) => {
-            const hits = await findGroup(group);
-            if (!hits.length) return text(`Keine Gruppe „${group}“ gefunden.`);
-            if (hits.length > 1) return text(`Mehrere Gruppen passen: ${hits.map((g) => g.name).join(', ')}. Bitte genauer.`);
+          'Schreibt in deinem Namen eine Nachricht in eine WhatsApp-Gruppe. Am sichersten mit group_id aus whatsapp_groups, ' +
+            'sonst mit dem Namen (exakter Name hat Vorrang). Jede einzelne Nachricht braucht die Freigabe des Nutzers; das Tool fragt automatisch.',
+          {
+            group_id: z.string().default('').describe('ID aus whatsapp_groups, z. B. 1203…@g.us'),
+            group: z.string().default('').describe('Gruppenname, wenn keine ID bekannt'),
+            text: z.string(),
+          },
+          safe(async ({ group_id, group, text: msg }) => {
+            const hits = findGroup(await listGroups(), { id: group_id, name: group });
+            if (!hits.length) return text(`Keine Gruppe „${group_id || group}“ gefunden.`);
+            if (hits.length > 1)
+              return text(`Mehrere Gruppen passen: ${hits.map((g) => `${g.name.trim()} (id: ${g.jid})`).join(', ')}. Bitte mit group_id wählen.`);
             if (!underLimit()) return text(`Tageslimit von ${maxPerDay} Nachrichten erreicht.`);
             const g = hits[0];
             if (!(await approve(`WhatsApp in Gruppe „${g.name}“ senden`, `„${msg}“`))) return text('abgelehnt, nicht gesendet');

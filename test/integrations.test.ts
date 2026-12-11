@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseEvents, buildIcs, toUtc, icloudConfig } from '../src/integrations/icloud.ts';
 import { normalizePhone } from '../src/channel/whatsapp.ts';
-import { integrationTools } from '../src/tools/integrations.ts';
+import { integrationTools, findGroup } from '../src/tools/integrations.ts';
 import { ApprovalGate } from '../src/gate/approval.ts';
 import { Store } from '../src/store/db.ts';
 import type { MessagingChannel } from '../src/channel/types.ts';
@@ -88,9 +88,9 @@ describe('WhatsApp an andere', () => {
   it('schreibt in Gruppen erst nach Freigabe, Name eindeutig', async () => {
     const { own, others, gate, tools } = setup({ WHATSAPP_SEND_TO_OTHERS: '1' });
     const send = tools.find((t) => t.name === 'whatsapp_send_group')!;
-    expect(((await send.handler({ group: 'Fam', text: 'x' }, {})).content[0] as any).text).toContain('Mehrere Gruppen');
-    expect(((await send.handler({ group: 'Schach', text: 'x' }, {})).content[0] as any).text).toContain('Keine Gruppe');
-    const p = send.handler({ group: 'familie', text: 'Essen um 7' }, {});
+    expect(((await send.handler({ group: 'Fam', group_id: '', text: 'x' }, {})).content[0] as any).text).toContain('Mehrere Gruppen');
+    expect(((await send.handler({ group: 'Schach', group_id: '', text: 'x' }, {})).content[0] as any).text).toContain('Keine Gruppe');
+    const p = send.handler({ group: 'familie', group_id: '', text: 'Essen um 7' }, {});
     await new Promise((r) => setTimeout(r, 0));
     expect(others).toEqual([]);
     expect(own[0]).toContain('Gruppe „Familie“');
@@ -101,7 +101,24 @@ describe('WhatsApp an andere', () => {
 
   it('listet Gruppen', async () => {
     const { tools } = setup({ WHATSAPP_SEND_TO_OTHERS: '1' });
-    const r = await tools.find((t) => t.name === 'whatsapp_groups')!.handler({}, {});
+    const r = await tools.find((t) => t.name === 'whatsapp_groups')!.handler({ filter: '' }, {});
     expect((r.content[0] as any).text).toContain('Fußball');
+  });
+
+  it('Gruppensuche: exakter Name vor Teiltreffer, getrimmt, ID eindeutig', () => {
+    const groups = [
+      { jid: 'a@g.us', name: 'Family ' },
+      { jid: 'b@g.us', name: 'Family❤' },
+      { jid: 'c@g.us', name: 'Familytime 🤗❤' },
+      { jid: 'd@g.us', name: 'Geburtstag' },
+      { jid: 'e@g.us', name: 'Geburtstag' },
+    ];
+    expect(findGroup(groups, { name: 'Family' }).map((g) => g.jid)).toEqual(['a@g.us']);
+    expect(findGroup(groups, { name: 'family ' }).map((g) => g.jid)).toEqual(['a@g.us']);
+    expect(findGroup(groups, { name: 'Famil' }).length).toBe(3);
+    expect(findGroup(groups, { name: 'Geburtstag' }).length).toBe(2);
+    expect(findGroup(groups, { id: 'e@g.us', name: 'Family' }).map((g) => g.jid)).toEqual(['e@g.us']);
+    expect(findGroup(groups, { id: 'e' }).map((g) => g.jid)).toEqual(['e@g.us']);
+    expect(findGroup(groups, { id: 'x@g.us' })).toEqual([]);
   });
 });
