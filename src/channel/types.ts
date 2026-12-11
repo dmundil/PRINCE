@@ -1,4 +1,9 @@
-export type InboundMessage = { text: string; at: number };
+export type InboundMessage = {
+  text: string;
+  at: number;
+  /** true, wenn der Text aus einer transkribierten Sprachnachricht stammt. */
+  voice?: boolean;
+};
 
 export interface MessagingChannel {
   start(onMessage: (msg: InboundMessage) => void): Promise<void>;

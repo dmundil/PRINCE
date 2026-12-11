@@ -10,6 +10,9 @@ Architektur: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **WhatsApp-Kanal** über deine eigene Nummer (Chat „Nachricht an dich selbst“), gekoppelt per QR-Code.
 - **Agents als Markdown-Dateien** in `agents/` (Frontmatter + Prompt), mit Cron-Zeitplan.
 - **Per Chat verwaltbar:** „Lass uns mein Morgen-Briefing besprechen“ – der chat-Agent passt `agents/briefing.md` an.
+- **Sprachnachrichten** im Self-Chat werden lokal mit [whisper.cpp](https://github.com/ggml-org/whisper.cpp) in Text
+  umgewandelt und wie geschriebene Nachrichten bearbeitet. Kein Cloud-Dienst, keine Zusatzkosten. Freigaben („ja 12“)
+  und Befehle gehen bewusst nur per Text, damit ein Hörfehler nichts freigibt.
 - **Freigaben:** Tools mit Außenwirkung fragen per WhatsApp nach („ja 12“ / „nein 12“).
 - **Gedächtnis** (SQLite FTS), Erinnerungen, Webhooks (`POST /hooks/:agent`).
 - Befehle: `/status`, `/neu`, `/hilfe`.

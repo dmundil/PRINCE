@@ -1,14 +1,18 @@
 import makeWASocket, {
   DisconnectReason,
+  downloadMediaMessage,
+  normalizeMessageContent,
   fetchLatestBaileysVersion,
   jidNormalizedUser,
   useMultiFileAuthState,
+  type WAMessage,
   type WASocket,
 } from '@whiskeysockets/baileys';
 import fs from 'node:fs';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
 import type { InboundMessage, MessagingChannel } from './types.ts';
+import type { Transcriber } from './transcribe.ts';
 import { log, logError } from '../log.ts';
 
 const BOT_PREFIX = '🤖 ';
@@ -31,7 +35,8 @@ export class WhatsAppChannel implements MessagingChannel {
   currentQr?: string;
 
   /** phoneNumber: optional, z. B. "49171…". Dann wird statt QR ein Kopplungscode ausgegeben. */
-  constructor(private authDir: string, private phoneNumber?: string) {}
+  /** transcriber: optional, dann werden Sprachnachrichten im Self-Chat lokal in Text umgewandelt. */
+  constructor(private authDir: string, private phoneNumber?: string, private transcriber?: Transcriber) {}
 
   async start(onMessage: (m: InboundMessage) => void) {
     this.onMessage = onMessage;
@@ -115,13 +120,44 @@ export class WhatsAppChannel implements MessagingChannel {
         if (this.sentIds.delete(id)) continue; // eigenes Echo
         const remote = jidNormalizedUser(m.key.remoteJid ?? '');
         if (!m.key.fromMe || !this.ownJids.has(remote)) continue; // nur Self-Chat
-        const msg = m.message;
+        const msg = normalizeMessageContent(m.message);
+        const at = Number(m.messageTimestamp ?? 0) * 1000 || Date.now();
+        if (msg?.audioMessage) {
+          void this.handleVoice(m, msg.audioMessage.seconds ?? undefined, at);
+          continue;
+        }
         const text =
           msg?.conversation ?? msg?.extendedTextMessage?.text ?? msg?.imageMessage?.caption ?? '';
         if (!text || text.startsWith(BOT_PREFIX)) continue;
-        this.onMessage?.({ text, at: Number(m.messageTimestamp ?? 0) * 1000 || Date.now() });
+        this.onMessage?.({ text, at });
       }
     });
+  }
+
+  /** Sprachnachricht laden, lokal transkribieren und wie eine Textnachricht weitergeben. */
+  private async handleVoice(m: WAMessage, seconds: number | undefined, at: number) {
+    if (!this.transcriber) {
+      await this.send('Sprachnachrichten sind nicht eingerichtet (WHISPER_MODEL fehlt). Bitte als Text schreiben.');
+      return;
+    }
+    try {
+      const sock = this.sock;
+      if (!sock) return;
+      const audio = await downloadMediaMessage(m, 'buffer', {}, {
+        logger: pino({ level: 'silent' }) as any,
+        reuploadRequest: sock.updateMediaMessage,
+      });
+      const text = await this.transcriber.transcribe(audio, seconds);
+      if (!text) {
+        await this.send('🎤 Ich habe in der Sprachnachricht nichts verstanden.');
+        return;
+      }
+      log(`WhatsApp: Sprachnachricht transkribiert (${seconds ?? '?'} s, ${text.length} Zeichen)`);
+      this.onMessage?.({ text, at, voice: true });
+    } catch (e) {
+      logError('Sprachnachricht', e);
+      await this.send(`🎤 Sprachnachricht konnte nicht umgewandelt werden: ${(e as Error).message}`);
+    }
   }
 
   /**
