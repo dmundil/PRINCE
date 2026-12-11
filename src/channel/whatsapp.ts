@@ -152,6 +152,49 @@ export class WhatsAppChannel implements MessagingChannel {
       if (r?.key.id) this.sentIds.add(r.key.id);
     }
   }
+
+  /**
+   * Schreibt in deinem Namen an eine andere Nummer (ohne 🤖-Präfix).
+   * Nur nach Freigabe aufrufen (siehe tools/integrations.ts). Inoffizielle Clients können
+   * zu Sperren führen: https://www.whatsapp.com/legal/terms-of-service
+   */
+  async sendToNumber(phone: string, text: string): Promise<string> {
+    if (!this.sock || this.state !== 'verbunden') throw new Error('WhatsApp nicht verbunden');
+    const number = normalizePhone(phone);
+    if (!number) throw new Error(`Ungültige Nummer: ${phone}`);
+    const [hit] = (await this.sock.onWhatsApp(number)) ?? [];
+    if (!hit?.exists) throw new Error(`${number} ist nicht bei WhatsApp`);
+    const jid = jidNormalizedUser(hit.jid);
+    if (this.ownJids.has(jid)) throw new Error('Das ist deine eigene Nummer');
+    await this.sock.sendMessage(jid, { text: text.slice(0, MAX_LEN) });
+    return jid;
+  }
+
+  /** Gruppen, in denen du Mitglied bist (Name und JID). */
+  async listGroups(): Promise<{ jid: string; name: string }[]> {
+    if (!this.sock || this.state !== 'verbunden') throw new Error('WhatsApp nicht verbunden');
+    const all = await this.sock.groupFetchAllParticipating();
+    return Object.values(all)
+      .map((g) => ({ jid: g.id, name: g.subject ?? '' }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  }
+
+  /** Schreibt in deinem Namen in eine Gruppe. Nur nach Freigabe aufrufen. */
+  async sendToGroup(jid: string, text: string): Promise<void> {
+    if (!this.sock || this.state !== 'verbunden') throw new Error('WhatsApp nicht verbunden');
+    if (!jid.endsWith('@g.us')) throw new Error('Keine Gruppen-JID');
+    await this.sock.sendMessage(jid, { text: text.slice(0, MAX_LEN) });
+  }
+}
+
+/** "+49 171 …", "0049…" oder "0171…" (deutsch) → "49171…" */
+export function normalizePhone(raw: string): string | undefined {
+  let d = raw.replace(/[^\d+]/g, '');
+  if (d.startsWith('+')) d = d.slice(1);
+  else if (d.startsWith('00')) d = d.slice(2);
+  else if (d.startsWith('0')) d = `49${d.slice(1)}`;
+  d = d.replace(/\D/g, '');
+  return /^\d{8,15}$/.test(d) ? d : undefined;
 }
 
 function split(text: string, max: number): string[] {

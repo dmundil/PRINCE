@@ -14,6 +14,16 @@ Architektur: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Gedächtnis** (SQLite FTS), Erinnerungen, Webhooks (`POST /hooks/:agent`).
 - Befehle: `/status`, `/neu`, `/hilfe`.
 
+## Anbindungen (optional)
+Jede Anbindung ist aus, bis ihre Werte in `.env` stehen (siehe `.env.example`).
+- **iCloud Mail und Kalender:** Lesen frei, Mail senden und Termin anlegen nur nach „ja“. Anmeldung mit
+  [app-spezifischem Passwort](https://support.apple.com/102654) über IMAP, SMTP und CalDAV
+  ([Apple: Servereinstellungen](https://support.apple.com/121539)).
+- **Zuhause** (Aufgaben, Einkaufsliste): über `/api/agent/…` der App, Schlüssel `ZUHAUSE_TOKEN`.
+- **WhatsApp an andere und in Gruppen:** `WHATSAPP_SEND_TO_OTHERS=1`. Jede einzelne Nachricht wird dir vorher gezeigt und nur nach „ja“
+  gesendet, höchstens `WHATSAPP_MAX_PER_DAY` pro Tag (Einzel- und Gruppennachrichten zusammen). WhatsApp verbietet nicht autorisierte automatisierte Zugriffe
+  ([Nutzungsbedingungen](https://www.whatsapp.com/legal/terms-of-service)); eine Sperre der Nummer ist möglich.
+
 ## Start mit Docker
 ```sh
 cp .env.example .env

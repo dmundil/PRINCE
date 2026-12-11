@@ -4,6 +4,7 @@ import type { Store } from '../store/db.ts';
 import type { MessagingChannel } from '../channel/types.ts';
 import type { ApprovalGate } from '../gate/approval.ts';
 import type { AgentRegistry } from '../runner/agents.ts';
+import { integrationTools } from './integrations.ts';
 
 export type HarnessDeps = {
   store: Store;
@@ -91,6 +92,8 @@ export function harnessServer(deps: HarnessDeps, agentName: string) {
       }),
     );
   }
+
+  tools.push(...integrationTools(deps, agentName));
 
   return createSdkMcpServer({ name: 'prince', version: '0.1.0', tools });
 }

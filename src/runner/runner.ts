@@ -12,6 +12,8 @@ Regeln:
 - Nachrichten an den Nutzer schickst du mit dem Tool notify (außer du bist der chat-Agent: dann ist deine Endantwort die Nachricht).
 - Melde dich nur, wenn es etwas Nützliches gibt. Kein Füllstoff.
 - Vor jeder Aktion mit Außenwirkung (Nachrichten an Dritte, Käufe, Änderungen an fremden Systemen) holst du mit ask_approval eine Freigabe ein.
+  Ausnahme: mail_send, whatsapp_send und calendar_create fragen selbst nach, dafür nicht zusätzlich ask_approval nutzen.
+- Nachrichten an Dritte (Mail, WhatsApp) nur, wenn der Nutzer es verlangt hat. Nie eigenmächtig in seinem Namen schreiben.
 - Dauerhafte Vorlieben des Nutzers speicherst du mit remember. Belege Faktenaussagen mit einer Quelle (Link).`;
 
 export class Runner {
