@@ -34,21 +34,25 @@ export class Inbox {
   private phones = new Set<string>();
   private groupIds = new Set<string>();
   private names = new Set<string>();
+  /** "*" in der Allowlist: alle Chats */
+  private all = false;
 
   constructor(allow: string[], private opts: InboxOptions) {
     for (const raw of allow.map((a) => a.trim()).filter(Boolean)) {
-      if (raw.endsWith('@g.us')) this.groupIds.add(raw);
+      if (raw === '*') this.all = true;
+      else if (raw.endsWith('@g.us')) this.groupIds.add(raw);
       else if (/^[+\d\s()/-]+$/.test(raw) && normalizePhone(raw)) this.phones.add(normalizePhone(raw)!);
       else this.names.add(normName(raw));
     }
   }
 
   get enabled() {
-    return this.phones.size + this.groupIds.size + this.names.size > 0;
+    return this.all || this.phones.size + this.groupIds.size + this.names.size > 0;
   }
 
   /** jids: Chat-JID und ggf. alternative JID (Telefonnummer statt LID); name: Gruppen- oder Kontaktname. */
   isAllowed(jids: (string | undefined)[], name?: string): boolean {
+    if (this.all) return true;
     for (const j of jids) {
       if (!j) continue;
       if (this.groupIds.has(j)) return true;

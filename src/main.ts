@@ -55,7 +55,7 @@ function pump() {
 
 function statusText() {
   const voice = transcriber ? (transcriber.problem() ?? 'an') : 'aus';
-  const read = channel.inbox?.enabled ? `${config.whatsappReadChats.length} Chats erlaubt` : 'aus';
+  const read = !channel.inbox?.enabled ? 'aus' : config.whatsappReadChats.includes('*') ? 'alle Chats' : `${config.whatsappReadChats.length} Chats erlaubt`;
   const lines = [channel.status(), `Sprachnachrichten: ${voice}`, `Andere Chats lesen: ${read}`, `Laufend: ${[...busy].join(', ') || '–'}`, `Offene Freigaben: ${gate.openCount()}`, '', 'Agents:'];
   for (const a of agents.list()) {
     const next = crons.next(a.name);

@@ -27,7 +27,7 @@ Jede Anbindung ist aus, bis ihre Werte in `.env` stehen (siehe `.env.example`).
   gesendet, höchstens `WHATSAPP_MAX_PER_DAY` pro Tag (Einzel- und Gruppennachrichten zusammen). WhatsApp verbietet nicht autorisierte automatisierte Zugriffe
   ([Nutzungsbedingungen](https://www.whatsapp.com/legal/terms-of-service)); eine Sperre der Nummer ist möglich.
 
-- **WhatsApp-Chats lesen:** `WHATSAPP_READ_CHATS` mit Nummern, Gruppen-IDs (`…@g.us`) oder Gruppennamen, kommagetrennt.
+- **WhatsApp-Chats lesen:** `WHATSAPP_READ_CHATS=*` für alle Chats oder eine Liste mit Nummern, Gruppen-IDs (`…@g.us`) oder Gruppennamen, kommagetrennt.
   Nur diese Chats werden gesammelt, nur im Arbeitsspeicher, höchstens `WHATSAPP_READ_HOURS` Stunden (Standard 48) und nur seit dem
   letzten Start. Sprachnachrichten darin werden bei Abruf lokal transkribiert. Jeder Abruf steht im Log (`WhatsApp-Lesezugriff`),
   ohne Inhalte. Es gehen keine Lesebestätigungen raus. Tools: `whatsapp_unread`, `whatsapp_messages`, `whatsapp_transcribe`.

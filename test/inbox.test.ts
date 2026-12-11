@@ -29,6 +29,10 @@ describe('Inbox', () => {
     expect(box.isAllowed(['555@g.us'], 'familie ')).toBe(true);
     expect(box.isAllowed(['555@g.us'], 'Fußball')).toBe(false);
     expect(new Inbox([], opts).enabled).toBe(false);
+    const all = new Inbox(['*'], opts);
+    expect(all.enabled).toBe(true);
+    expect(all.isAllowed(['491719999999@s.whatsapp.net'])).toBe(true);
+    expect(all.isAllowed(['555@g.us'], 'Fußball')).toBe(true);
   });
 
   it('ungelesen, abrufen markiert gelesen, eigene Nachrichten zählen nicht', () => {
