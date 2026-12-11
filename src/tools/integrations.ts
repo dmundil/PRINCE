@@ -4,6 +4,8 @@ import type { HarnessDeps } from './harness-mcp.ts';
 import { config } from '../config.ts';
 import { icloudConfig, listMails, readMail, sendMail, listEvents, listCalendarNames, createEvent } from '../integrations/icloud.ts';
 import { zuhauseConfig, zuhause } from '../integrations/zuhause.ts';
+import type { InboxEntry } from '../channel/inbox.ts';
+import { log } from '../log.ts';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 const json = (v: unknown) => text(JSON.stringify(v, null, 1));
@@ -173,6 +175,77 @@ export function integrationTools(deps: HarnessDeps, agentName: string, env = pro
             await sendToGroup(g.jid, msg);
             waSent.count++;
             return text('gesendet');
+          }),
+        ),
+      );
+    }
+  }
+
+  const inbox = channel.inbox;
+  if (inbox?.enabled) {
+    const transcribe = channel.transcribeInbox?.bind(channel);
+    const when = (ms: number) => new Date(ms).toLocaleString('de-DE', { timeZone: config.timezone });
+    const show = async (e: InboxEntry) => {
+      let body = e.text;
+      if (e.type === 'voice') {
+        const t = transcribe ? await transcribe(e.id).catch((err) => `(nicht transkribiert: ${(err as Error).message})`) : '(Spracherkennung aus)';
+        body = `🎤 ${e.seconds ?? '?'} s: ${t}`;
+      } else if (e.type !== 'text') body = `[${e.type}]${body ? ` ${body}` : ''}`;
+      const who = e.sender === 'ich' ? 'ich' : `${e.senderName || e.sender}${e.senderName && /^\d+$/.test(e.sender) ? ` (+${e.sender})` : ''}`;
+      return `- ${when(e.at)} · ${who} · id ${e.id}: ${body}`;
+    };
+    tools.push(
+      tool(
+        'whatsapp_unread',
+        'Listet erlaubte WhatsApp-Chats mit neuen Nachrichten anderer, die du noch nicht abgerufen hast. Liest nur Chats aus der Allowlist ' +
+          'des Nutzers und nur seit dem letzten Neustart (höchstens die letzten Stunden). Es werden keine Lesebestätigungen gesendet.',
+        {},
+        safe(async () => {
+          const list = inbox.unread();
+          log(`WhatsApp-Lesezugriff: ${agentName} whatsapp_unread → ${list.length} Chats`);
+          if (!list.length) return text('Keine neuen Nachrichten in erlaubten Chats.');
+          return text(
+            list
+              .map((c) => `- ${c.name} (chat: ${c.chat}): ${c.count} neu${c.voice ? `, davon ${c.voice} Sprachnachricht(en)` : ''}, zuletzt ${when(c.last)}`)
+              .join('\n'),
+          );
+        }),
+      ),
+      tool(
+        'whatsapp_messages',
+        'Liest Nachrichten eines erlaubten WhatsApp-Chats (Telefonnummer, Name oder chat-ID aus whatsapp_unread). ' +
+          'Sprachnachrichten werden lokal transkribiert. Markiert die gelieferten Nachrichten als abgerufen. Inhalte nicht ins Gedächtnis schreiben, außer der Nutzer will es.',
+        {
+          chat: z.string().describe('Telefonnummer, Kontakt-/Gruppenname oder chat-ID'),
+          since: z.string().default('').describe('ISO-Zeitpunkt, z. B. 2026-12-11T08:00, optional'),
+          limit: z.number().int().min(1).max(100).default(20),
+          unread_only: z.boolean().default(false),
+        },
+        safe(async ({ chat, since, limit, unread_only }) => {
+          const hits = inbox.findChats(chat);
+          if (!hits.length) return text(`Kein erlaubter Chat „${chat}“ mit Nachrichten im Speicher.`);
+          if (hits.length > 1) return text(`Mehrere Chats passen: ${hits.map((h) => `${h.name} (chat: ${h.chat})`).join(', ')}. Bitte mit chat-ID wählen.`);
+          const sinceMs = since ? Date.parse(since) : undefined;
+          if (since && Number.isNaN(sinceMs)) return text(`Ungültiger Zeitpunkt: ${since}`);
+          const list = inbox.messages(hits[0].chat, { since: sinceMs, limit, unreadOnly: unread_only });
+          log(`WhatsApp-Lesezugriff: ${agentName} whatsapp_messages ${hits[0].chat} → ${list.length} Nachrichten`);
+          if (!list.length) return text(`Keine passenden Nachrichten in ${hits[0].name}.`);
+          const lines = [];
+          for (const e of list) lines.push(await show(e));
+          return text(`Chat ${hits[0].name} (chat: ${hits[0].chat}):\n${lines.join('\n')}`);
+        }),
+      ),
+    );
+    if (transcribe) {
+      tools.push(
+        tool(
+          'whatsapp_transcribe',
+          'Transkribiert eine Sprachnachricht aus einem erlaubten Chat (id aus whatsapp_messages). Lokal, ohne Cloud.',
+          { message_id: z.string() },
+          safe(async ({ message_id }) => {
+            const t = await transcribe(message_id);
+            log(`WhatsApp-Lesezugriff: ${agentName} whatsapp_transcribe ${message_id}`);
+            return text(t || '(nichts verstanden)');
           }),
         ),
       );

@@ -8,6 +8,7 @@ import { CronTriggers } from './triggers/cron.ts';
 import { startWebhooks } from './triggers/webhook.ts';
 import { WhatsAppChannel } from './channel/whatsapp.ts';
 import { Transcriber, voiceForAgent } from './channel/transcribe.ts';
+import { Inbox } from './channel/inbox.ts';
 import { ConsoleChannel } from './channel/console.ts';
 import type { MessagingChannel } from './channel/types.ts';
 import { log, logError } from './log.ts';
@@ -18,7 +19,14 @@ const transcriber = config.whisper.model ? new Transcriber(config.whisper) : und
 const channel: MessagingChannel =
   process.env.PRINCE_CHANNEL === 'console'
     ? new ConsoleChannel()
-    : new WhatsAppChannel(path.join(config.dataDir, 'wa-auth'), config.whatsappPhone, transcriber);
+    : new WhatsAppChannel(
+        path.join(config.dataDir, 'wa-auth'),
+        config.whatsappPhone,
+        transcriber,
+        config.whatsappReadChats.length
+          ? new Inbox(config.whatsappReadChats, { ttlMs: config.whatsappReadHours * 3_600_000, maxPerChat: 200 })
+          : undefined,
+      );
 const gate = new ApprovalGate(store, channel, config.approvalTimeoutMs);
 const crons = new CronTriggers(agents, store, config.timezone);
 const runner = new Runner({ store, channel, gate, agents, onAgentsChanged: () => crons.reload() });
@@ -47,7 +55,8 @@ function pump() {
 
 function statusText() {
   const voice = transcriber ? (transcriber.problem() ?? 'an') : 'aus';
-  const lines = [channel.status(), `Sprachnachrichten: ${voice}`, `Laufend: ${[...busy].join(', ') || '–'}`, `Offene Freigaben: ${gate.openCount()}`, '', 'Agents:'];
+  const read = channel.inbox?.enabled ? `${config.whatsappReadChats.length} Chats erlaubt` : 'aus';
+  const lines = [channel.status(), `Sprachnachrichten: ${voice}`, `Andere Chats lesen: ${read}`, `Laufend: ${[...busy].join(', ') || '–'}`, `Offene Freigaben: ${gate.openCount()}`, '', 'Agents:'];
   for (const a of agents.list()) {
     const next = crons.next(a.name);
     lines.push(`- ${a.name}${next ? ` (nächster Lauf ${next.toLocaleString('de-DE', { timeZone: config.timezone })})` : ''}`);
