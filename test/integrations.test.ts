@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { parseEvents, buildIcs, toUtc, icloudConfig } from '../src/integrations/icloud.ts';
-import { normalizePhone } from '../src/channel/whatsapp.ts';
+import { normalizePhone } from '../src/channel/phone.ts';
 import { integrationTools, findGroup } from '../src/tools/integrations.ts';
 import { ApprovalGate } from '../src/gate/approval.ts';
 import { Store } from '../src/store/db.ts';

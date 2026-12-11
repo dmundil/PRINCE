@@ -1,14 +1,22 @@
 import makeWASocket, {
   DisconnectReason,
+  downloadMediaMessage,
+  normalizeMessageContent,
   fetchLatestBaileysVersion,
   jidNormalizedUser,
   useMultiFileAuthState,
+  type WAMessage,
   type WASocket,
 } from '@whiskeysockets/baileys';
 import fs from 'node:fs';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
 import type { InboundMessage, MessagingChannel } from './types.ts';
+import type { Transcriber } from './transcribe.ts';
+import type { Inbox, InboxEntry, InboxType } from './inbox.ts';
+import { normalizePhone } from './phone.ts';
+
+export { normalizePhone };
 import { log, logError } from '../log.ts';
 
 const BOT_PREFIX = '🤖 ';
@@ -31,7 +39,15 @@ export class WhatsAppChannel implements MessagingChannel {
   currentQr?: string;
 
   /** phoneNumber: optional, z. B. "49171…". Dann wird statt QR ein Kopplungscode ausgegeben. */
-  constructor(private authDir: string, private phoneNumber?: string) {}
+  /** transcriber: optional, dann werden Sprachnachrichten im Self-Chat lokal in Text umgewandelt. */
+  /** inbox: optional, dann werden Nachrichten aus erlaubten anderen Chats im Speicher gesammelt. */
+  constructor(
+    private authDir: string,
+    private phoneNumber?: string,
+    private transcriber?: Transcriber,
+    readonly inbox?: Inbox,
+  ) {}
+  private groupNames = new Map<string, string>();
 
   async start(onMessage: (m: InboundMessage) => void) {
     this.onMessage = onMessage;
@@ -109,19 +125,108 @@ export class WhatsAppChannel implements MessagingChannel {
     });
 
     sock.ev.on('messages.upsert', ({ messages, type }) => {
-      if (type !== 'notify') return;
       for (const m of messages) {
         const id = m.key.id ?? '';
         if (this.sentIds.delete(id)) continue; // eigenes Echo
         const remote = jidNormalizedUser(m.key.remoteJid ?? '');
-        if (!m.key.fromMe || !this.ownJids.has(remote)) continue; // nur Self-Chat
-        const msg = m.message;
+        if (!this.ownJids.has(remote)) {
+          if (this.inbox?.enabled) void this.collect(m).catch((e) => logError('WhatsApp-Eingang', e));
+          continue;
+        }
+        if (type !== 'notify' || !m.key.fromMe) continue; // nur eigene, neue Nachrichten im Self-Chat
+        const msg = normalizeMessageContent(m.message);
+        const at = Number(m.messageTimestamp ?? 0) * 1000 || Date.now();
+        if (msg?.audioMessage) {
+          void this.handleVoice(m, msg.audioMessage.seconds ?? undefined, at);
+          continue;
+        }
         const text =
           msg?.conversation ?? msg?.extendedTextMessage?.text ?? msg?.imageMessage?.caption ?? '';
         if (!text || text.startsWith(BOT_PREFIX)) continue;
-        this.onMessage?.({ text, at: Number(m.messageTimestamp ?? 0) * 1000 || Date.now() });
+        this.onMessage?.({ text, at });
       }
     });
+  }
+
+  /** Nachricht aus einem anderen Chat in den Eingangskorb legen, wenn der Chat erlaubt ist. */
+  private async collect(m: WAMessage) {
+    const inbox = this.inbox!;
+    const chat = jidNormalizedUser(m.key.remoteJid ?? '');
+    if (!chat || chat === 'status@broadcast' || chat.endsWith('@newsletter') || chat.endsWith('@broadcast')) return;
+    const isGroup = chat.endsWith('@g.us');
+    const alt = m.key.remoteJidAlt ? jidNormalizedUser(m.key.remoteJidAlt) : undefined;
+    const chatName = isGroup ? await this.groupName(chat) : (m.key.fromMe ? '' : m.pushName ?? '');
+    // Namen nur für Gruppen: Kontaktnamen (pushName) legt jeder Absender selbst fest.
+    if (!inbox.isAllowed([chat, alt], isGroup ? chatName : undefined)) return;
+    const msg = normalizeMessageContent(m.message);
+    if (!msg || msg.protocolMessage || msg.reactionMessage) return;
+    const { type, text, seconds } = describe(msg);
+    const senderJid = isGroup ? (m.key.participantAlt ?? m.key.participant ?? '') : (alt ?? chat);
+    const sender = m.key.fromMe ? 'ich' : senderJid.endsWith('@s.whatsapp.net') ? senderJid.split('@')[0].split(':')[0] : senderJid;
+    const entry: InboxEntry = {
+      id: m.key.id ?? `${chat}-${Date.now()}`,
+      chat,
+      chatName: chatName || (alt ?? chat).split('@')[0],
+      sender,
+      senderName: m.key.fromMe ? 'ich' : m.pushName ?? '',
+      at: Number(m.messageTimestamp ?? 0) * 1000 || Date.now(),
+      type,
+      text,
+      seconds,
+      raw: type === 'voice' ? m : undefined,
+    };
+    inbox.add(entry);
+  }
+
+  private async groupName(jid: string): Promise<string> {
+    const known = this.groupNames.get(jid);
+    if (known !== undefined) return known;
+    const meta = await this.sock?.groupMetadata(jid).catch(() => undefined);
+    const name = meta?.subject?.trim() ?? '';
+    this.groupNames.set(jid, name);
+    return name;
+  }
+
+  /** Transkribiert eine Sprachnachricht aus dem Eingangskorb (Ergebnis bleibt nur im Speicher). */
+  async transcribeInbox(id: string): Promise<string> {
+    const e = this.inbox?.get(id);
+    if (!e) throw new Error('Nachricht nicht (mehr) im Speicher');
+    if (e.type !== 'voice') throw new Error('Keine Sprachnachricht');
+    if (e.transcript !== undefined) return e.transcript;
+    if (!this.transcriber) throw new Error('Spracherkennung nicht eingerichtet');
+    if (!this.sock) throw new Error('WhatsApp nicht verbunden');
+    const audio = await downloadMediaMessage(e.raw as WAMessage, 'buffer', {}, {
+      logger: pino({ level: 'silent' }) as any,
+      reuploadRequest: this.sock.updateMediaMessage,
+    });
+    e.transcript = await this.transcriber.transcribe(audio, e.seconds);
+    return e.transcript;
+  }
+
+  /** Sprachnachricht laden, lokal transkribieren und wie eine Textnachricht weitergeben. */
+  private async handleVoice(m: WAMessage, seconds: number | undefined, at: number) {
+    if (!this.transcriber) {
+      await this.send('Sprachnachrichten sind nicht eingerichtet (WHISPER_MODEL fehlt). Bitte als Text schreiben.');
+      return;
+    }
+    try {
+      const sock = this.sock;
+      if (!sock) return;
+      const audio = await downloadMediaMessage(m, 'buffer', {}, {
+        logger: pino({ level: 'silent' }) as any,
+        reuploadRequest: sock.updateMediaMessage,
+      });
+      const text = await this.transcriber.transcribe(audio, seconds);
+      if (!text) {
+        await this.send('🎤 Ich habe in der Sprachnachricht nichts verstanden.');
+        return;
+      }
+      log(`WhatsApp: Sprachnachricht transkribiert (${seconds ?? '?'} s, ${text.length} Zeichen)`);
+      this.onMessage?.({ text, at, voice: true });
+    } catch (e) {
+      logError('Sprachnachricht', e);
+      await this.send(`🎤 Sprachnachricht konnte nicht umgewandelt werden: ${(e as Error).message}`);
+    }
   }
 
   /**
@@ -187,14 +292,14 @@ export class WhatsAppChannel implements MessagingChannel {
   }
 }
 
-/** "+49 171 …", "0049…" oder "0171…" (deutsch) → "49171…" */
-export function normalizePhone(raw: string): string | undefined {
-  let d = raw.replace(/[^\d+]/g, '');
-  if (d.startsWith('+')) d = d.slice(1);
-  else if (d.startsWith('00')) d = d.slice(2);
-  else if (d.startsWith('0')) d = `49${d.slice(1)}`;
-  d = d.replace(/\D/g, '');
-  return /^\d{8,15}$/.test(d) ? d : undefined;
+function describe(msg: NonNullable<ReturnType<typeof normalizeMessageContent>>): { type: InboxType; text: string; seconds?: number } {
+  if (msg.audioMessage) return { type: 'voice', text: '', seconds: msg.audioMessage.seconds ?? undefined };
+  if (msg.conversation || msg.extendedTextMessage) return { type: 'text', text: msg.conversation ?? msg.extendedTextMessage?.text ?? '' };
+  if (msg.imageMessage) return { type: 'image', text: msg.imageMessage.caption ?? '' };
+  if (msg.videoMessage) return { type: 'video', text: msg.videoMessage.caption ?? '' };
+  if (msg.documentMessage) return { type: 'document', text: msg.documentMessage.fileName ?? '' };
+  if (msg.stickerMessage) return { type: 'sticker', text: '' };
+  return { type: 'other', text: '' };
 }
 
 function split(text: string, max: number): string[] {

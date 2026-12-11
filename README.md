@@ -10,6 +10,9 @@ Architektur: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **WhatsApp-Kanal** über deine eigene Nummer (Chat „Nachricht an dich selbst“), gekoppelt per QR-Code.
 - **Agents als Markdown-Dateien** in `agents/` (Frontmatter + Prompt), mit Cron-Zeitplan.
 - **Per Chat verwaltbar:** „Lass uns mein Morgen-Briefing besprechen“ – der chat-Agent passt `agents/briefing.md` an.
+- **Sprachnachrichten** im Self-Chat werden lokal mit [whisper.cpp](https://github.com/ggml-org/whisper.cpp) in Text
+  umgewandelt und wie geschriebene Nachrichten bearbeitet. Kein Cloud-Dienst, keine Zusatzkosten. Freigaben („ja 12“)
+  und Befehle gehen bewusst nur per Text, damit ein Hörfehler nichts freigibt.
 - **Freigaben:** Tools mit Außenwirkung fragen per WhatsApp nach („ja 12“ / „nein 12“).
 - **Gedächtnis** (SQLite FTS), Erinnerungen, Webhooks (`POST /hooks/:agent`).
 - Befehle: `/status`, `/neu`, `/hilfe`.
@@ -23,6 +26,11 @@ Jede Anbindung ist aus, bis ihre Werte in `.env` stehen (siehe `.env.example`).
 - **WhatsApp an andere und in Gruppen:** `WHATSAPP_SEND_TO_OTHERS=1`. Jede einzelne Nachricht wird dir vorher gezeigt und nur nach „ja“
   gesendet, höchstens `WHATSAPP_MAX_PER_DAY` pro Tag (Einzel- und Gruppennachrichten zusammen). WhatsApp verbietet nicht autorisierte automatisierte Zugriffe
   ([Nutzungsbedingungen](https://www.whatsapp.com/legal/terms-of-service)); eine Sperre der Nummer ist möglich.
+
+- **WhatsApp-Chats lesen:** `WHATSAPP_READ_CHATS=*` für alle Chats oder eine Liste mit Nummern, Gruppen-IDs (`…@g.us`) oder Gruppennamen, kommagetrennt.
+  Nur diese Chats werden gesammelt, nur im Arbeitsspeicher, höchstens `WHATSAPP_READ_HOURS` Stunden (Standard 48) und nur seit dem
+  letzten Start. Sprachnachrichten darin werden bei Abruf lokal transkribiert. Jeder Abruf steht im Log (`WhatsApp-Lesezugriff`),
+  ohne Inhalte. Es gehen keine Lesebestätigungen raus. Tools: `whatsapp_unread`, `whatsapp_messages`, `whatsapp_transcribe`.
 
 ## Start mit Docker
 ```sh

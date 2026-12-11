@@ -7,14 +7,26 @@ import { ApprovalGate } from './gate/approval.ts';
 import { CronTriggers } from './triggers/cron.ts';
 import { startWebhooks } from './triggers/webhook.ts';
 import { WhatsAppChannel } from './channel/whatsapp.ts';
+import { Transcriber, voiceForAgent } from './channel/transcribe.ts';
+import { Inbox } from './channel/inbox.ts';
 import { ConsoleChannel } from './channel/console.ts';
 import type { MessagingChannel } from './channel/types.ts';
 import { log, logError } from './log.ts';
 
 const store = new Store(path.join(config.dataDir, 'prince.db'));
 const agents = new AgentRegistry(config.agentsDir);
+const transcriber = config.whisper.model ? new Transcriber(config.whisper) : undefined;
 const channel: MessagingChannel =
-  process.env.PRINCE_CHANNEL === 'console' ? new ConsoleChannel() : new WhatsAppChannel(path.join(config.dataDir, 'wa-auth'), config.whatsappPhone);
+  process.env.PRINCE_CHANNEL === 'console'
+    ? new ConsoleChannel()
+    : new WhatsAppChannel(
+        path.join(config.dataDir, 'wa-auth'),
+        config.whatsappPhone,
+        transcriber,
+        config.whatsappReadChats.length
+          ? new Inbox(config.whatsappReadChats, { ttlMs: config.whatsappReadHours * 3_600_000, maxPerChat: 200 })
+          : undefined,
+      );
 const gate = new ApprovalGate(store, channel, config.approvalTimeoutMs);
 const crons = new CronTriggers(agents, store, config.timezone);
 const runner = new Runner({ store, channel, gate, agents, onAgentsChanged: () => crons.reload() });
@@ -42,7 +54,9 @@ function pump() {
 }
 
 function statusText() {
-  const lines = [channel.status(), `Laufend: ${[...busy].join(', ') || '–'}`, `Offene Freigaben: ${gate.openCount()}`, '', 'Agents:'];
+  const voice = transcriber ? (transcriber.problem() ?? 'an') : 'aus';
+  const read = !channel.inbox?.enabled ? 'aus' : config.whatsappReadChats.includes('*') ? 'alle Chats' : `${config.whatsappReadChats.length} Chats erlaubt`;
+  const lines = [channel.status(), `Sprachnachrichten: ${voice}`, `Andere Chats lesen: ${read}`, `Laufend: ${[...busy].join(', ') || '–'}`, `Offene Freigaben: ${gate.openCount()}`, '', 'Agents:'];
   for (const a of agents.list()) {
     const next = crons.next(a.name);
     lines.push(`- ${a.name}${next ? ` (nächster Lauf ${next.toLocaleString('de-DE', { timeZone: config.timezone })})` : ''}`);
@@ -55,8 +69,14 @@ function statusText() {
   return lines.join('\n');
 }
 
-async function onMessage(text: string) {
-  store.logMessage('in', text);
+async function onMessage(text: string, voice = false) {
+  store.logMessage('in', voice ? `🎤 ${text}` : text);
+  if (voice) {
+    // Freigaben und Befehle nur per Text: ein Hörfehler soll nie etwas freigeben.
+    store.enqueue('chat', 'message', voiceForAgent(text));
+    pump();
+    return;
+  }
   if (gate.handleReply(text)) return;
   const cmd = text.trim().toLowerCase();
   if (cmd === '/status') return channel.send(statusText());
@@ -82,7 +102,12 @@ async function main() {
     : undefined;
   if (config.webhookSecret || pairing) startWebhooks(config.webhookPort, config.webhookSecret, agents, store, pairing);
   if (pairing) log(`Kopplungsseite: /pair/<PAIR_TOKEN> auf Port ${config.webhookPort}`);
-  await channel.start((m) => void onMessage(m.text).catch((e) => logError('onMessage', e)));
+  if (transcriber) {
+    const problem = transcriber.problem();
+    if (problem) logError(`Sprachnachrichten: ${problem}`);
+    else log(`Sprachnachrichten: whisper.cpp mit ${path.basename(config.whisper.model)}`);
+  }
+  await channel.start((m) => void onMessage(m.text, m.voice).catch((e) => logError('onMessage', e)));
   setInterval(pump, 2000);
   log('PRINCE läuft.');
 }
