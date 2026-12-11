@@ -4,6 +4,8 @@ import type { HarnessDeps } from './harness-mcp.ts';
 import { config } from '../config.ts';
 import { icloudConfig, listMails, readMail, sendMail, listEvents, listCalendarNames, createEvent } from '../integrations/icloud.ts';
 import { zuhauseConfig, zuhause } from '../integrations/zuhause.ts';
+import { browserConfig } from '../integrations/browser.ts';
+import { browserTools, sharedBrowser } from './browser.ts';
 import type { InboxEntry } from '../channel/inbox.ts';
 import { log } from '../log.ts';
 
@@ -38,7 +40,7 @@ export function findGroup<G extends { jid: string; name: string }>(groups: G[], 
 const waSent = { day: '', count: 0 };
 
 /**
- * Werkzeuge für Mail, Kalender, Zuhause und WhatsApp an andere.
+ * Werkzeuge für Mail, Kalender, Zuhause, Shop-Browser und WhatsApp an andere.
  * Alles, was nach außen geht (Mail senden, WhatsApp an andere, Termin anlegen), fragt hier
  * im Code per WhatsApp um Freigabe – unabhängig davon, was das Modell tut.
  */
@@ -115,6 +117,9 @@ export function integrationTools(deps: HarnessDeps, agentName: string, env = pro
       tool('zuhause_aufgabe_erledigt', 'Hakt eine Aufgabe ab (id aus zuhause_aufgaben).', { id: z.number().int() }, safe(async ({ id }) => json(await zuhause(zh, 'POST', `aufgaben/${id}/erledigt`)))),
     );
   }
+
+  const bc = browserConfig(env, config.dataDir, config.timezone);
+  if (bc) tools.push(...browserTools(sharedBrowser(bc), approve, agentName));
 
   const sendTo = channel.sendToNumber?.bind(channel);
   if (sendTo && env.WHATSAPP_SEND_TO_OTHERS === '1') {

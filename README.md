@@ -32,6 +32,16 @@ Jede Anbindung ist aus, bis ihre Werte in `.env` stehen (siehe `.env.example`).
   letzten Start. Sprachnachrichten darin werden bei Abruf lokal transkribiert. Jeder Abruf steht im Log (`WhatsApp-Lesezugriff`),
   ohne Inhalte. Es gehen keine Lesebestätigungen raus. Tools: `whatsapp_unread`, `whatsapp_messages`, `whatsapp_transcribe`.
 
+- **Shop-Browser:** `BROWSER_ENABLED=1`. PRINCE bedient Online-Shops in einem echten Chromium (headless, über
+  [Playwright](https://playwright.dev/docs/browsers)): suchen, Varianten wählen, in den Warenkorb legen. Alles, was nach Kaufen,
+  Bestellen, Bezahlen oder Abo aussieht, geht nur nach deinem „ja“; die Freigabe zeigt Shop, Button und Summen der Seite.
+  Zahlungsdaten tippt PRINCE nie. Shop-Logins stehen in `BROWSER_LOGINS` und werden direkt ins Formular gefüllt, das Modell sieht sie nicht;
+  die Anmeldung bleibt im Browserprofil `data/browser/` gespeichert. Optional nur bestimmte Shops: `BROWSER_ALLOWED_DOMAINS`.
+  Interne Adressen (localhost, Docker-Netz, LAN) sind immer gesperrt. Der Browser startet erst bei Bedarf und schließt sich nach
+  `BROWSER_IDLE_MIN` Minuten. Tools: `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_select`,
+  `browser_login`, `browser_back`, `browser_close`. Grenzen: Manche Shops erkennen automatisierte Browser und zeigen Captchas;
+  Bilder werden nicht geladen.
+
 ## Start mit Docker
 ```sh
 cp .env.example .env
