@@ -33,9 +33,15 @@ COPY --from=whisper /usr/local/bin/whisper-cli /usr/local/bin/whisper-cli
 COPY --from=whisper-model /opt/whisper /opt/whisper
 ENV WHISPER_MODEL=/opt/whisper/ggml-${WHISPER_MODEL}.bin
 COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+# Shop-Browser: Chromium Headless Shell passend zur playwright-core-Version, samt Systembibliotheken
+# (https://playwright.dev/docs/browsers). Ohne Browser bauen (kleineres Image): --build-arg WITH_BROWSER=0
+ARG WITH_BROWSER=1
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers
+RUN if [ "$WITH_BROWSER" = 1 ]; then node_modules/.bin/playwright-core install --with-deps --only-shell chromium \
+      && rm -rf /var/lib/apt/lists/* /tmp/*; fi
 # npm wird zur Laufzeit nicht gebraucht; entfernen verkleinert die Angriffsfläche (npm bringt eigene Pakete wie tar mit)
-RUN npm ci --omit=dev && npm cache clean --force \
- && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
            /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 COPY src ./src
 COPY agents ./agents.default

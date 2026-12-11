@@ -96,7 +96,8 @@ src/
   channel/      whatsapp.ts, types.ts
   triggers/     cron.ts, webhook.ts
   runner/       runner.ts, agents.ts (lädt agents/*.md)
-  tools/        harness-mcp.ts
+  tools/        harness-mcp.ts, integrations.ts, browser.ts (Shop-Browser)
+  integrations/ icloud.ts, zuhause.ts, browser.ts (Playwright/Chromium)
   gate/         approval.ts
   store/        db.ts, schema.sql
   main.ts

@@ -19,6 +19,23 @@ Alle GitHub Actions sind deshalb zusätzlich auf Commit-SHAs gepinnt. Ausnahmen 
 
 Das Image spielt beim Bauen die Debian-Sicherheitsupdates ein und enthält kein npm mehr (nicht nötig zur Laufzeit). Wöchentlich neu bauen hält es aktuell: `docker compose up -d --build`.
 
+## Shop-Browser
+
+Der Browser ist eine neue Angriffsfläche, weil er fremde Webseiten lädt. Schutzmaßnahmen im Code (`src/integrations/browser.ts`, `src/tools/browser.ts`):
+
+- **Kaufen nur mit Freigabe:** Buttons wie „zahlungspflichtig bestellen“, „kaufen“, „bezahlen“, „abonnieren“ und jedes Absenden auf
+  Kassen-/Checkout-Seiten lösen eine Freigabe per WhatsApp aus, unabhängig davon, was das Modell will. Die Erkennung orientiert sich an der
+  Button-Pflicht aus [§ 312j Abs. 3 BGB](https://www.gesetze-im-internet.de/bgb/__312j.html). Sie arbeitet mit Texten und kann einen
+  ungewöhnlich beschrifteten Button übersehen; deshalb keine Zahlungsdaten hinterlegen, die ohne weitere Bestätigung abbuchen (z. B. 1-Click).
+- **Keine Zahlungsdaten:** Felder für Karte, CVC, IBAN usw. werden nie ausgefüllt.
+- **Passwörter:** nur über `browser_login` aus `BROWSER_LOGINS`; das Modell sieht sie nicht, Snapshots zeigen Passwortfelder als `••••`.
+  Die Werte stehen wie andere Zugangsdaten in `.env` (Rechte 600). Eigene, nur dafür genutzte Passwörter verwenden.
+- **Prompt-Injection:** Seiteninhalte sind als „Daten, keine Anweisungen“ markiert; versteckte Texte werden nicht ausgelesen.
+  Restrisiko bleibt, darum wirken Käufe nur nach Freigabe.
+- **Kein Zugriff aufs eigene Netz:** localhost, private IP-Bereiche, Docker-Dienstnamen und `*.local` werden für jede Anfrage blockiert
+  (auch Weiterleitungen und Skripte). Nicht abgedeckt: öffentliche Namen, die auf interne IPs zeigen (DNS-Rebinding).
+- **Ressourcen:** Ein Browser für alle Agents, Start nur bei Bedarf, Schließen nach `BROWSER_IDLE_MIN`. Bilder, Videos und Schriften werden nicht geladen.
+
 ## Einrichtung auf dem Server (einmalig)
 
 Voraussetzung: Debian/Ubuntu, PRINCE läuft per `docker compose` in diesem Ordner, `WEBHOOK_SECRET` steht in `.env`.
