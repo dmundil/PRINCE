@@ -47,6 +47,12 @@ describe('WhatsApp an andere', () => {
       send: async (t) => void own.push(t),
       status: () => 'fake',
       sendToNumber: async (p, t) => (others.push(`${p}: ${t}`), p),
+      listGroups: async () => [
+        { jid: '1@g.us', name: 'Familie' },
+        { jid: '2@g.us', name: 'Familie Mundil' },
+        { jid: '3@g.us', name: 'Fußball' },
+      ],
+      sendToGroup: async (j, t) => void others.push(`${j}: ${t}`),
     };
     const store = new Store(':memory:');
     const gate = new ApprovalGate(store, channel, 60_000);
@@ -77,5 +83,25 @@ describe('WhatsApp an andere', () => {
     gate.handleReply('nein');
     expect(((await p).content[0] as any).text).toContain('abgelehnt');
     expect(others).toEqual([]);
+  });
+
+  it('schreibt in Gruppen erst nach Freigabe, Name eindeutig', async () => {
+    const { own, others, gate, tools } = setup({ WHATSAPP_SEND_TO_OTHERS: '1' });
+    const send = tools.find((t) => t.name === 'whatsapp_send_group')!;
+    expect(((await send.handler({ group: 'Fam', text: 'x' }, {})).content[0] as any).text).toContain('Mehrere Gruppen');
+    expect(((await send.handler({ group: 'Schach', text: 'x' }, {})).content[0] as any).text).toContain('Keine Gruppe');
+    const p = send.handler({ group: 'familie', text: 'Essen um 7' }, {});
+    await new Promise((r) => setTimeout(r, 0));
+    expect(others).toEqual([]);
+    expect(own[0]).toContain('Gruppe „Familie“');
+    gate.handleReply('ja');
+    expect(((await p).content[0] as any).text).toBe('gesendet');
+    expect(others).toEqual(['1@g.us: Essen um 7']);
+  });
+
+  it('listet Gruppen', async () => {
+    const { tools } = setup({ WHATSAPP_SEND_TO_OTHERS: '1' });
+    const r = await tools.find((t) => t.name === 'whatsapp_groups')!.handler({}, {});
+    expect((r.content[0] as any).text).toContain('Fußball');
   });
 });

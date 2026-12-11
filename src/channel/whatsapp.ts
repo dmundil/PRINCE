@@ -169,6 +169,22 @@ export class WhatsAppChannel implements MessagingChannel {
     await this.sock.sendMessage(jid, { text: text.slice(0, MAX_LEN) });
     return jid;
   }
+
+  /** Gruppen, in denen du Mitglied bist (Name und JID). */
+  async listGroups(): Promise<{ jid: string; name: string }[]> {
+    if (!this.sock || this.state !== 'verbunden') throw new Error('WhatsApp nicht verbunden');
+    const all = await this.sock.groupFetchAllParticipating();
+    return Object.values(all)
+      .map((g) => ({ jid: g.id, name: g.subject ?? '' }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  }
+
+  /** Schreibt in deinem Namen in eine Gruppe. Nur nach Freigabe aufrufen. */
+  async sendToGroup(jid: string, text: string): Promise<void> {
+    if (!this.sock || this.state !== 'verbunden') throw new Error('WhatsApp nicht verbunden');
+    if (!jid.endsWith('@g.us')) throw new Error('Keine Gruppen-JID');
+    await this.sock.sendMessage(jid, { text: text.slice(0, MAX_LEN) });
+  }
 }
 
 /** "+49 171 …", "0049…" oder "0171…" (deutsch) → "49171…" */
