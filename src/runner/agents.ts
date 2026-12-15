@@ -11,6 +11,8 @@ export type AgentDef = {
   tools: string[];
   /** Eingebaute Tools, die verfügbar sind, aber pro Aufruf eine Freigabe brauchen (z. B. Bash, Write). */
   ask: string[];
+  /** Freigaben für sensible Harness-Tools, z. B. [bank]. Nur der Nutzer vergibt sie (write_agent fragt nach). */
+  grants: string[];
   model?: string;
   maxTurns: number;
   prompt: string;
@@ -29,6 +31,7 @@ export function parseAgent(name: string, source: string): AgentDef {
     schedule: meta.schedule ? String(meta.schedule) : undefined,
     tools: list(meta.tools),
     ask: list(meta.ask),
+    grants: list(meta.grants),
     model: meta.model ? String(meta.model) : undefined,
     maxTurns: Number(meta.maxTurns ?? 30),
     prompt,
@@ -40,6 +43,7 @@ export function serializeAgent(a: Omit<AgentDef, 'name'>): string {
   if (a.schedule) meta.schedule = a.schedule;
   if (a.tools.length) meta.tools = a.tools;
   if (a.ask.length) meta.ask = a.ask;
+  if (a.grants.length) meta.grants = a.grants;
   if (a.model) meta.model = a.model;
   if (a.maxTurns !== 30) meta.maxTurns = a.maxTurns;
   return `---\n${YAML.stringify(meta).trim()}\n---\n\n${a.prompt.trim()}\n`;

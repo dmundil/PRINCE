@@ -12,6 +12,8 @@ import { Inbox } from './channel/inbox.ts';
 import { ConsoleChannel } from './channel/console.ts';
 import type { MessagingChannel } from './channel/types.ts';
 import { log, logError } from './log.ts';
+import { BANK_GRANT } from './tools/bank.ts';
+import { BankCommands } from './bank-commands.ts';
 
 const store = new Store(path.join(config.dataDir, 'prince.db'));
 const agents = new AgentRegistry(config.agentsDir);
@@ -29,6 +31,7 @@ const channel: MessagingChannel =
       );
 const gate = new ApprovalGate(store, channel, config.approvalTimeoutMs);
 const crons = new CronTriggers(agents, store, config.timezone);
+const bankCommands = new BankCommands(store, (t) => channel.send(t), config.timezone);
 const runner = new Runner({ store, channel, gate, agents, onAgentsChanged: () => crons.reload() });
 
 const busy = new Set<string>();
@@ -53,10 +56,16 @@ function pump() {
   }
 }
 
+function bankStatus() {
+  if (!process.env.BANK_PROVIDER) return 'aus';
+  const who = agents.list().filter((a) => a.grants.includes(BANK_GRANT)).map((a) => a.name);
+  return who.length ? `${process.env.BANK_PROVIDER}, freigegeben für ${who.join(', ')}` : `${process.env.BANK_PROVIDER}, für keinen Agent freigegeben`;
+}
+
 function statusText() {
   const voice = transcriber ? (transcriber.problem() ?? 'an') : 'aus';
   const read = !channel.inbox?.enabled ? 'aus' : config.whatsappReadChats.includes('*') ? 'alle Chats' : `${config.whatsappReadChats.length} Chats erlaubt`;
-  const lines = [channel.status(), `Sprachnachrichten: ${voice}`, `Andere Chats lesen: ${read}`, `Laufend: ${[...busy].join(', ') || '–'}`, `Offene Freigaben: ${gate.openCount()}`, '', 'Agents:'];
+  const lines = [channel.status(), `Sprachnachrichten: ${voice}`, `Andere Chats lesen: ${read}`, `Laufend: ${[...busy].join(', ') || '–'}`, `Offene Freigaben: ${gate.openCount()}`, `Bankdaten: ${bankStatus()}`, '', 'Agents:'];
   for (const a of agents.list()) {
     const next = crons.next(a.name);
     lines.push(`- ${a.name}${next ? ` (nächster Lauf ${next.toLocaleString('de-DE', { timeZone: config.timezone })})` : ''}`);
@@ -70,7 +79,7 @@ function statusText() {
 }
 
 async function onMessage(text: string, voice = false) {
-  store.logMessage('in', voice ? `🎤 ${text}` : text);
+  store.logMessage('in', voice ? `🎤 ${text}` : /^\/bank\s+code/i.test(text.trim()) ? '/bank code …' : text);
   if (voice) {
     // Freigaben und Befehle nur per Text: ein Hörfehler soll nie etwas freigeben.
     store.enqueue('chat', 'message', voiceForAgent(text));
@@ -80,12 +89,13 @@ async function onMessage(text: string, voice = false) {
   if (gate.handleReply(text)) return;
   const cmd = text.trim().toLowerCase();
   if (cmd === '/status') return channel.send(statusText());
+  if (cmd.startsWith('/bank') && (await bankCommands.handle(text))) return;
   if (cmd === '/neu') {
     store.set('session:chat', undefined);
     return channel.send('Neues Gespräch gestartet. Das Gedächtnis bleibt erhalten.');
   }
   if (cmd === '/hilfe') {
-    return channel.send('Befehle: /status, /neu (Gespräch zurücksetzen), /hilfe. Alles andere geht an den chat-Agent.');
+    return channel.send('Befehle: /status, /bank (Protokoll, /bank hilfe für mehr), /neu (Gespräch zurücksetzen), /hilfe. Alles andere geht an den chat-Agent.');
   }
   store.enqueue('chat', 'message', text);
   pump();
@@ -109,6 +119,11 @@ async function main() {
   }
   await channel.start((m) => void onMessage(m.text, m.voice).catch((e) => logError('onMessage', e)));
   setInterval(pump, 2000);
+  if (process.env.BANK_PROVIDER) {
+    const check = () => void bankCommands.checkConsent().catch((e) => logError('Bank-Zustimmung prüfen', e));
+    setTimeout(check, 60_000);
+    setInterval(check, 6 * 3_600_000);
+  }
   log('PRINCE läuft.');
 }
 

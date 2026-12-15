@@ -48,6 +48,14 @@ CREATE TABLE IF NOT EXISTS approvals (
   created_at INTEGER NOT NULL,
   decided_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS bank_access (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL,
+  agent TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  count INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -126,6 +134,17 @@ export class Store {
     return (this.db.prepare(`SELECT direction, text, at FROM messages ORDER BY id DESC LIMIT ?`).all(n) as {
       direction: string; text: string; at: number;
     }[]).reverse();
+  }
+
+  /** Protokoll der Bank-Abrufe (ohne Kontodaten). */
+  logBankAccess(agent: string, tool: string, detail: string, count: number) {
+    this.db.prepare(`INSERT INTO bank_access (at, agent, tool, detail, count) VALUES (?, ?, ?, ?, ?)`).run(Date.now(), agent, tool, detail, count);
+  }
+
+  bankAccessLog(n = 20) {
+    return this.db.prepare(`SELECT at, agent, tool, detail, count FROM bank_access ORDER BY id DESC LIMIT ?`).all(n) as {
+      at: number; agent: string; tool: string; detail: string; count: number;
+    }[];
   }
 
   remember(fact: string) {

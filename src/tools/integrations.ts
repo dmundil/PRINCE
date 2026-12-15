@@ -6,6 +6,9 @@ import { icloudConfig, listMails, readMail, sendMail, listEvents, listCalendarNa
 import { zuhauseConfig, zuhause } from '../integrations/zuhause.ts';
 import { browserConfig } from '../integrations/browser.ts';
 import { browserTools, sharedBrowser } from './browser.ts';
+import { bankConfig } from '../integrations/bank.ts';
+import { bankProviders } from '../integrations/bank-providers.ts';
+import { bankTools, BANK_GRANT } from './bank.ts';
 import type { InboxEntry } from '../channel/inbox.ts';
 import { log } from '../log.ts';
 
@@ -44,7 +47,7 @@ const waSent = { day: '', count: 0 };
  * Alles, was nach außen geht (Mail senden, WhatsApp an andere, Termin anlegen), fragt hier
  * im Code per WhatsApp um Freigabe – unabhängig davon, was das Modell tut.
  */
-export function integrationTools(deps: HarnessDeps, agentName: string, env = process.env): SdkMcpToolDefinition<any>[] {
+export function integrationTools(deps: HarnessDeps, agentName: string, env = process.env, grants: string[] = []): SdkMcpToolDefinition<any>[] {
   const { gate, channel } = deps;
   const approve = (action: string, details: string) => gate.request(agentName, action, details);
   const tools: SdkMcpToolDefinition<any>[] = [];
@@ -120,6 +123,12 @@ export function integrationTools(deps: HarnessDeps, agentName: string, env = pro
 
   const bc = browserConfig(env, config.dataDir, config.timezone);
   if (bc) tools.push(...browserTools(sharedBrowser(bc), approve, agentName));
+
+  // Bankdaten nur für Agents mit `grants: [bank]` im Frontmatter.
+  if (grants.includes(BANK_GRANT)) {
+    const bank = bankConfig(env, bankProviders);
+    if (bank) tools.push(...bankTools(bank, agentName, (...a) => deps.store.logBankAccess(...a)));
+  }
 
   const sendTo = channel.sendToNumber?.bind(channel);
   if (sendTo && env.WHATSAPP_SEND_TO_OTHERS === '1') {
