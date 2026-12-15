@@ -42,6 +42,13 @@ Jede Anbindung ist aus, bis ihre Werte in `.env` stehen (siehe `.env.example`).
   `browser_login`, `browser_back`, `browser_close`. Grenzen: Manche Shops erkennen automatisierte Browser und zeigen Captchas;
   Bilder werden nicht geladen.
 
+- **Bankdaten (nur Lesen):** über [Enable Banking](https://enablebanking.com) (PSD2), Einrichtung in [docs/BANK.md](docs/BANK.md). Die Tools `bank_konten`, `bank_umsaetze` und
+  `bank_lastschriften_anstehend` bekommen nur Agents mit `grants: [bank]` im Frontmatter; ändert der chat-Agent `grants`, fragt PRINCE dich vorher.
+  Zugangsdaten (PIN, TAN) gibst du nur bei deiner Bank ein, nie im Chat. IBANs und Kartennummern gehen nur gekürzt (letzte 4 Stellen)
+  an den Agenten, `remember` lehnt sie ab. Jeder Abruf steht im Log und in der Datenbank (ohne Kontodaten), `/bank` zeigt die letzten.
+  Verknüpfen und Erneuern per WhatsApp mit `/bank verbinden`; PRINCE erinnert 7 Tage und 1 Tag vor Ablauf der Zustimmung.
+  Antworten der Bank bleiben nur im Arbeitsspeicher (`BANK_CACHE_MINUTES`).
+
 ## Start mit Docker
 ```sh
 cp .env.example .env

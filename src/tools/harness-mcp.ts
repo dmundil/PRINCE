@@ -5,6 +5,8 @@ import type { MessagingChannel } from '../channel/types.ts';
 import type { ApprovalGate } from '../gate/approval.ts';
 import type { AgentRegistry } from '../runner/agents.ts';
 import { integrationTools } from './integrations.ts';
+import { parseAgent } from '../runner/agents.ts';
+import { looksLikeBankData } from '../integrations/bank.ts';
 
 export type HarnessDeps = {
   store: Store;
@@ -16,8 +18,14 @@ export type HarnessDeps = {
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 
+/** Zustand eines einzelnen Agent-Laufs. */
+export type RunContext = { bankUsed: boolean };
+
+/** Eingebaute Tools, die ohne Rückfrage laufen würden und Dateien/Daten erreichen; Hinzufügen braucht eine Freigabe. */
+const POWER_TOOLS = ['Bash', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'WebFetch'];
+
 /** Werkzeuge, die jeder Agent ohne Rückfrage nutzen darf. */
-export function harnessServer(deps: HarnessDeps, agentName: string) {
+export function harnessServer(deps: HarnessDeps, agentName: string, run: RunContext = { bankUsed: false }) {
   const { store, channel, gate, agents } = deps;
   const isChat = agentName === 'chat';
 
@@ -33,7 +41,9 @@ export function harnessServer(deps: HarnessDeps, agentName: string) {
       { action: z.string().describe('Kurzbeschreibung der Aktion'), details: z.string().default('') },
       async ({ action, details }) => text((await gate.request(agentName, action, details)) ? 'genehmigt' : 'abgelehnt'),
     ),
-    tool('remember', 'Speichert einen dauerhaften Fakt über den Nutzer oder seine Wünsche.', { fact: z.string() }, async ({ fact }) => {
+    tool('remember', 'Speichert einen dauerhaften Fakt über den Nutzer oder seine Wünsche. Keine Kontodaten (Salden, Buchungen, IBANs).', { fact: z.string() }, async ({ fact }) => {
+      if (looksLikeBankData(fact)) return text('nicht gespeichert: sieht nach IBAN oder Kartennummer aus. Kontodaten gehören nicht ins Gedächtnis.');
+      if (run.bankUsed && !(await gate.request(agentName, 'Etwas merken (Lauf mit Bankdaten)', fact))) return text('abgelehnt, nicht gespeichert');
       store.remember(fact);
       return text('gemerkt');
     }),
@@ -73,10 +83,28 @@ export function harnessServer(deps: HarnessDeps, agentName: string) {
       ),
       tool(
         'write_agent',
-        'Legt einen Agent an oder überschreibt ihn. Inhalt: YAML-Frontmatter (description, schedule als 5-Felder-Cron, tools, ask, model, maxTurns) und darunter der Prompt.',
+        'Legt einen Agent an oder überschreibt ihn. Inhalt: YAML-Frontmatter (description, schedule als 5-Felder-Cron, tools, ask, grants, model, maxTurns) und darunter der Prompt. ' +
+          'grants (z. B. [bank]) schaltet sensible Tools frei; jede Änderung daran fragt den Nutzer automatisch um Freigabe.',
         { name: z.string(), source: z.string() },
         async ({ name, source }) => {
+          const old = agents.get(name);
+          const next = parseAgent(name, source);
+          const before = new Set(old?.grants ?? []);
+          const after = new Set(next.grants);
+          const grantsChanged = before.size !== after.size || [...after].some((g) => !before.has(g));
+          const newPower = next.tools.filter((t) => POWER_TOOLS.includes(t) && !(old?.tools ?? []).includes(t));
+          // Freigabe nötig: grants ändern, ein Agent mit grants ändern, oder Datei-/Shell-/Web-Tools ohne Rückfrage hinzufügen.
+          if (grantsChanged || before.size || after.size || newPower.length) {
+            const why = [
+              grantsChanged ? `Freigaben vorher: [${[...before].join(', ')}], nachher: [${[...after].join(', ')}]` : '',
+              !grantsChanged && after.size ? `Agent mit Freigaben [${[...after].join(', ')}] wird geändert` : '',
+              newPower.length ? `neue Tools ohne Rückfrage: ${newPower.join(', ')}` : '',
+            ].filter(Boolean).join('\n');
+            const ok = await gate.request(agentName, `Agent ${name} speichern`, `${why}\n\n${source.slice(0, 1500)}`);
+            if (!ok) return text('abgelehnt, Agent nicht gespeichert.');
+          }
           agents.write(name, source);
+          if (grantsChanged) store.set(`session:${name}`, undefined);
           deps.onAgentsChanged();
           return text(`Agent ${name} gespeichert.`);
         },
@@ -93,7 +121,7 @@ export function harnessServer(deps: HarnessDeps, agentName: string) {
     );
   }
 
-  tools.push(...integrationTools(deps, agentName));
+  tools.push(...integrationTools(deps, agentName, process.env, agents.get(agentName)?.grants ?? [], run));
 
   return createSdkMcpServer({ name: 'prince', version: '0.1.0', tools });
 }
