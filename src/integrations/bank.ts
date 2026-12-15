@@ -40,23 +40,23 @@ export interface BankProvider {
 
 /** "DE89 3704 0044 0532 0130 00" → "…3000". */
 export const maskIban = (iban?: string) => {
-  const s = (iban ?? '').replace(/\s+/g, '');
+  const s = (iban ?? '').replace(/[\s.-]+/g, '');
   return s ? `…${s.slice(-4)}` : '';
 };
 
-const IBAN_RE = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}\b/g;
-/** 13–19 Ziffern, optional mit Leerzeichen/Bindestrichen gruppiert (Kartennummern, lange Kontonummern). */
-const CARD_RE = /\b\d(?:[ -]?\d){12,18}\b/g;
+const IBAN_RE = /\b[A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]){11,30}\b/gi;
+/** 13–19 Ziffern, optional mit Leerzeichen/Bindestrichen/Punkten gruppiert (Kartennummern, lange Kontonummern). */
+const CARD_RE = /\b\d(?:[ .-]?\d){12,18}\b/g;
 
 /** Entfernt volle IBANs und Kartennummern aus Freitext, die letzten 4 Stellen bleiben. */
 export function redact(text: string): string {
   return text
-    .replace(IBAN_RE, (m) => `IBAN ${maskIban(m)}`)
+    .replace(IBAN_RE, (m) => (/\d{6}/.test(m.replace(/[ .-]/g, '')) ? `IBAN ${maskIban(m)}` : m))
     .replace(CARD_RE, (m) => `…${m.replace(/\D/g, '').slice(-4)}`);
 }
 
 /** Enthält der Text etwas, das nach IBAN oder Kartennummer aussieht? */
-export const looksLikeBankData = (text: string) => new RegExp(IBAN_RE.source).test(text) || new RegExp(CARD_RE.source).test(text);
+export const looksLikeBankData = (text: string) => redact(text) !== text;
 
 const DAY = 86_400_000;
 const ymd = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -82,11 +82,17 @@ export function expectedDebits(txs: BankTransaction[], today: string, horizonDay
   for (const list of groups.values()) {
     if (list.length < 2) continue;
     list.sort((a, b) => a.date.localeCompare(b.date));
-    const gaps = list.slice(1).map((t, i) => (dayMs(t.date) - dayMs(list[i].date)) / DAY).sort((a, b) => a - b);
-    const median = gaps[Math.floor(gaps.length / 2)];
+    // Mehrere Abbuchungen am selben Tag zählen als ein Termin.
+    const days = [...new Set(list.map((t) => t.date))];
+    if (days.length < 2) continue;
+    const gaps = days.slice(1).map((d, i) => (dayMs(d) - dayMs(days[i])) / DAY).sort((a, b) => a - b);
+    const mid = Math.floor(gaps.length / 2);
+    const median = gaps.length % 2 ? gaps[mid] : (gaps[mid - 1] + gaps[mid]) / 2;
     const regular = [[6, 8], [26, 35], [85, 97], [355, 375]].some(([lo, hi]) => median >= lo && median <= hi);
     if (!regular) continue;
     const last = list[list.length - 1];
+    // Abo vermutlich beendet, wenn die letzte Abbuchung deutlich länger her ist als ein Intervall.
+    if (t0 - dayMs(last.date) > median * 1.5 * DAY) continue;
     let next = dayMs(last.date) + Math.round(median) * DAY;
     while (next < t0) next += Math.round(median) * DAY;
     if (next > t0 + horizonDays * DAY) continue;
@@ -111,7 +117,16 @@ export class CachedBankProvider implements BankProvider {
     this.cache.clear();
     this.txCache.clear();
   }
+  /** Abgelaufene Zustimmung: keine Daten mehr aus dem Puffer. */
+  private async checkConsent() {
+    const until = await this.inner.consentValidUntil?.();
+    if (until && Date.parse(until) < this.now()) {
+      this.clear();
+      throw new Error(`Zustimmung ist am ${until.slice(0, 10)} abgelaufen. Mit /bank verbinden erneuern.`);
+    }
+  }
   private async get<T>(key: string, load: () => Promise<T>): Promise<T> {
+    await this.checkConsent();
     const hit = this.cache.get(key);
     if (hit && this.now() - hit.at < this.ttlMs) return hit.value as T;
     const value = await load();
@@ -123,11 +138,14 @@ export class CachedBankProvider implements BankProvider {
   }
   /** Ein Abruf deckt alle späteren Fragen im selben oder kleineren Zeitraum ab; gefiltert wird lokal. */
   async transactions(accountId: string, from: string, to: string) {
+    await this.checkConsent();
     const hit = this.txCache.get(accountId);
-    if (hit && this.now() - hit.at < this.ttlMs && hit.from <= from && hit.to >= to)
-      return hit.list.filter((t) => t.date >= from && t.date <= to);
-    const f = hit && hit.from < from && this.now() - hit.at < this.ttlMs ? hit.from : from;
-    const t = hit && hit.to > to && this.now() - hit.at < this.ttlMs ? hit.to : to;
+    const fresh = hit && this.now() - hit.at < this.ttlMs ? hit : undefined;
+    if (fresh && fresh.from <= from && fresh.to >= to) return fresh.list.filter((t) => t.date >= from && t.date <= to);
+    // Nur überlappende Zeiträume zusammenlegen, sonst genau den angefragten holen.
+    const overlaps = fresh && fresh.from <= to && fresh.to >= from;
+    const f = overlaps && fresh.from < from ? fresh.from : from;
+    const t = overlaps && fresh.to > to ? fresh.to : to;
     const list = await this.inner.transactions(accountId, f, t);
     this.txCache.set(accountId, { at: this.now(), from: f, to: t, list });
     return list.filter((x) => x.date >= from && x.date <= to);

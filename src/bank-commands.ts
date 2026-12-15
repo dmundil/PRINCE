@@ -41,9 +41,9 @@ export class BankCommands {
     const sub = (m[1] ?? '').toLowerCase();
     if (!sub) return void (await this.send(this.logText())), true;
     if (sub === 'hilfe') return void (await this.send(HELP)), true;
-    const conn = this.eb();
-    if (!conn) return void (await this.send('Keine Bank-Anbindung eingerichtet (BANK_PROVIDER=enablebanking in .env).')), true;
     try {
+      const conn = this.eb();
+      if (!conn) return void (await this.send('Keine Bank-Anbindung eingerichtet (BANK_PROVIDER=enablebanking in .env).')), true;
       if (sub === 'verbinden') {
         const state = crypto.randomBytes(12).toString('hex');
         this.store.set('bank:state', state);
@@ -56,8 +56,10 @@ export class BankCommands {
         return true;
       }
       if (sub === 'code') {
-        const s = await conn.eb.finishAuth(m[2] ?? '', this.store.get('bank:state'));
+        const state = this.store.get('bank:state');
+        if (!state) return void (await this.send('Keine offene Anfrage. Bitte zuerst /bank verbinden.')), true;
         this.store.set('bank:state', undefined);
+        const s = await conn.eb.finishAuth(m[2] ?? '', state);
         this.store.set('bank:reminded', undefined);
         conn.cached.clear();
         log(`Bank: verknüpft, ${s.accounts.length} Konten, gültig bis ${s.valid_until}`);

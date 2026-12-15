@@ -70,6 +70,8 @@ describe('Enable Banking', () => {
   it('ordnet Buchungen zu', () => {
     expect(mapEbTx({ transaction_amount: { amount: '9.99', currency: 'EUR' }, credit_debit_indicator: 'DBIT', status: 'PDNG', value_date: '2026-12-03', creditor: { name: 'X' }, remittance_information: ['a', 'b'] }))
       .toEqual({ date: '2026-12-03', amount: -9.99, currency: 'EUR', counterparty: 'X', purpose: 'a b', status: 'pending' });
+    expect(mapEbTx({ transaction_amount: { amount: '5', currency: 'EUR' }, credit_debit_indicator: 'DBIT', status: 'CNCL' })).toBeUndefined();
+    expect(mapEbTx({ transaction_amount: { amount: '-5', currency: 'EUR' }, booking_date: '2026-12-01', creditor: { name: 'Y' } })!.amount).toBe(-5);
   });
 
   it('verknüpft per Code, liest Salden und blättert durch Buchungen, nur lesende Aufrufe', async () => {
@@ -79,6 +81,8 @@ describe('Enable Banking', () => {
     expect(await eb.startAuth('st')).toBe('https://bank.example/login?x=1');
     expect(calls[0].body).toMatchObject({ aspsp: { name: 'C24 Bank', country: 'DE' }, psu_type: 'personal', state: 'st', redirect_url: 'https://example.org/cb' });
     await expect(eb.finishAuth('https://example.org/cb?code=abc&state=falsch', 'st')).rejects.toThrow(/state/);
+    await expect(eb.finishAuth('https://example.org/cb?code=abc', 'st')).rejects.toThrow(/state/);
+    await expect(eb.finishAuth('abc', 'st')).rejects.toThrow(/komplette Adresse/);
     const s = await eb.finishAuth('https://example.org/cb?code=abc&state=st', 'st');
     expect(calls.at(-1)!.body).toEqual({ code: 'abc' });
     expect(s.accounts[0]).toMatchObject({ uid: 'uid-1', name: 'Girokonto' });
@@ -113,6 +117,8 @@ describe('/bank-Befehle', () => {
     const sent: string[] = [];
     const cmds = new BankCommands(store, async (t) => void sent.push(t), 'Europe/Berlin', {}, () => cached);
     expect(await cmds.handle('hallo')).toBe(false);
+    await cmds.handle('/bank code https://example.org/cb?code=abc&state=x');
+    expect(sent.at(-1)).toContain('zuerst /bank verbinden');
     await cmds.handle('/bank verbinden');
     expect(sent.at(-1)).toContain('https://bank.example/login?x=1');
     const state = store.get('bank:state')!;

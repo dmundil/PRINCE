@@ -79,7 +79,10 @@ function statusText() {
 }
 
 async function onMessage(text: string, voice = false) {
-  store.logMessage('in', voice ? `🎤 ${text}` : /^\/bank\s+code/i.test(text.trim()) ? '/bank code …' : text);
+  // Rückleitung der Bank (…?code=…&state=…), auch ohne /bank code davor: nie loggen, nie an ein Modell.
+  const bankRedirect = !voice && /[?&]code=[^&\s]+/.test(text) && /[?&]state=/.test(text);
+  if (bankRedirect && !/^\/bank\s+code\s/i.test(text.trim())) text = `/bank code ${text.match(/https?:\/\/\S+/)?.[0] ?? text.trim()}`;
+  store.logMessage('in', voice ? `🎤 ${text}` : /^\/bank\s*code/i.test(text.trim()) ? '/bank code …' : text);
   if (voice) {
     // Freigaben und Befehle nur per Text: ein Hörfehler soll nie etwas freigeben.
     store.enqueue('chat', 'message', voiceForAgent(text));

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BankAccount, BankProvider, BankTransaction } from './bank.ts';
+import { logError } from '../log.ts';
 
 /**
  * Anbindung über Enable Banking (PSD2-Kontoinformationsdienst), https://enablebanking.com/docs/api/reference/
@@ -60,9 +61,14 @@ type Fetch = typeof fetch;
 
 export class EnableBanking implements BankProvider {
   readonly name = 'Enable Banking';
+  private keyChecked = false;
   constructor(private cfg: EbConfig, private fetchFn: Fetch = fetch) {}
 
   private async call<T>(method: 'GET' | 'POST', p: string, body?: unknown): Promise<T> {
+    if (!this.keyChecked) {
+      this.keyChecked = true;
+      if (fs.statSync(this.cfg.keyFile).mode & 0o077) logError(`Warnung: ${this.cfg.keyFile} ist für andere lesbar, bitte chmod 600.`);
+    }
     const key = fs.readFileSync(this.cfg.keyFile, 'utf8');
     const res = await this.fetchFn(`${API}${p}`, {
       method,
@@ -109,10 +115,12 @@ export class EnableBanking implements BankProvider {
     let code = codeOrUrl.trim();
     try {
       const u = new URL(code);
-      if (expectedState && u.searchParams.get('state') && u.searchParams.get('state') !== expectedState) throw new Error('state passt nicht, bitte /bank verbinden neu starten.');
       code = u.searchParams.get('code') ?? '';
+      if (expectedState !== undefined && u.searchParams.get('state') !== expectedState) throw new Error('state passt nicht, bitte /bank verbinden neu starten.');
     } catch (e) {
       if ((e as Error).message.startsWith('state')) throw e;
+      // Kein URL: nur ohne laufende Anfrage (z. B. Einrichtung von Hand) erlaubt.
+      if (expectedState !== undefined) throw new Error('Bitte die komplette Adresse aus der Browserzeile schicken, nicht nur den Code.');
     }
     if (!code) throw new Error('Kein code gefunden. Bitte die komplette Adresse aus der Browserzeile nach der Freigabe schicken.');
     const r = await this.call<{
@@ -127,8 +135,9 @@ export class EnableBanking implements BankProvider {
       aspsp: r.aspsp,
       accounts: r.accounts.map((a) => ({ uid: a.uid, iban: a.account_id?.iban, name: a.name || a.product || a.details || 'Konto', currency: a.currency || 'EUR' })),
     };
-    fs.mkdirSync(path.dirname(this.cfg.sessionFile), { recursive: true });
+    fs.mkdirSync(path.dirname(this.cfg.sessionFile), { recursive: true, mode: 0o700 });
     fs.writeFileSync(this.cfg.sessionFile, JSON.stringify(s, null, 1), { mode: 0o600 });
+    fs.chmodSync(this.cfg.sessionFile, 0o600);
     return s;
   }
 
@@ -168,11 +177,14 @@ export class EnableBanking implements BankProvider {
       const q = new URLSearchParams({ date_from: from, date_to: to });
       if (key) q.set('continuation_key', key);
       const r = await this.call<{ transactions: EbTx[]; continuation_key?: string | null }>('GET', `/accounts/${encodeURIComponent(accountId)}/transactions?${q}`);
-      out.push(...r.transactions.map(mapEbTx));
+      for (const t of r.transactions) {
+        const m = mapEbTx(t);
+        if (m) out.push(m);
+      }
       key = r.continuation_key ?? undefined;
-      if (!key) break;
+      if (!key) return out;
     }
-    return out;
+    throw new Error('Zu viele Buchungen für einen Abruf, bitte Zeitraum verkleinern.');
   }
 }
 
@@ -189,12 +201,16 @@ export type EbTx = {
   note?: string | null;
 };
 
-export function mapEbTx(t: EbTx): BankTransaction {
-  const debit = t.credit_debit_indicator === 'DBIT';
-  const amt = Math.abs(Number(t.transaction_amount.amount));
+/** Status laut Enable Banking: BOOK, PDNG, HOLD, SCHD, CNCL, RJCT, OTHR. Stornierte/abgelehnte fallen weg. */
+export function mapEbTx(t: EbTx): BankTransaction | undefined {
+  if (t.status === 'CNCL' || t.status === 'RJCT') return undefined;
+  const raw = Number(t.transaction_amount.amount);
+  const ind = t.credit_debit_indicator;
+  const amount = ind === 'DBIT' ? -Math.abs(raw) : ind === 'CRDT' ? Math.abs(raw) : raw;
+  const debit = amount < 0;
   return {
     date: (t.booking_date || t.value_date || t.transaction_date || '').slice(0, 10),
-    amount: debit ? -amt : amt,
+    amount,
     currency: t.transaction_amount.currency,
     counterparty: (debit ? t.creditor?.name : t.debtor?.name) ?? '',
     purpose: [...(t.remittance_information ?? []), t.note ?? ''].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim(),

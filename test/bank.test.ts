@@ -34,6 +34,12 @@ describe('Bank: Datensparsamkeit', () => {
     expect(r).toContain('12,50');
   });
 
+  it('kürzt auch kleingeschriebene und mit Punkt/Bindestrich getrennte IBANs', () => {
+    expect(redact('nl91 abna 0417 1643 00')).toBe('IBAN …4300');
+    expect(redact('DE89-3704-0044-0532-0130-00')).toBe('IBAN …3000');
+    expect(redact('Rechnung RE2026 Kunde Muster')).toBe('Rechnung RE2026 Kunde Muster');
+  });
+
   it('erkennt Kontodaten für remember', () => {
     expect(looksLikeBankData(`Meine IBAN ist ${IBAN}`)).toBe(true);
     expect(looksLikeBankData('Wohnt in Köln, Telefon-Vorwahl 0221')).toBe(false);
@@ -54,6 +60,8 @@ describe('Bank: anstehende Lastschriften', () => {
     expect(out[0]).toMatchObject({ counterparty: 'klarmobil gmbh', amount: -9.99, basedOn: 3 });
     expect(out[0].expected).toMatch(/^2026-12-0[2-5]$/);
     expect(expectedDebits(txs, '2026-12-10', 14)).toHaveLength(0);
+    // Seit Monaten nichts mehr abgebucht: Abo gilt als beendet.
+    expect(expectedDebits(txs, '2027-03-01', 14)).toHaveLength(0);
   });
 });
 
@@ -88,6 +96,10 @@ describe('Bank: Tools', () => {
     expect(out).not.toContain('3704');
     expect(audit[0]).toContain('bank_umsaetze acc-1 2026-11-01..2026-12-15 (gefiltert) 1');
     expect(await call('bank_umsaetze', { from: '2020-01-01', to: '2026-12-15', query: '', konto: '', limit: 50 })).toContain('höchstens 400 Tage');
+    expect(await call('bank_umsaetze', { from: '2026-13-45', to: '2026-12-15', query: '', konto: '', limit: 50 })).toContain('gültiges');
+    // Konto nur über genau die letzten 4 Stellen, längere Ziffernfolgen verraten nichts.
+    expect(await call('bank_umsaetze', { from: '2026-11-01', to: '2026-12-15', query: '', konto: '3000', limit: 50 })).toContain('Girokonto');
+    expect(await call('bank_umsaetze', { from: '2026-11-01', to: '2026-12-15', query: '', konto: '13000', limit: 50 })).toContain('nicht gefunden');
   });
 
   it('Puffer spart Abrufe bei der Bank', async () => {
@@ -137,11 +149,15 @@ describe('Bank: Freigabe pro Agent', () => {
     d.gate = { request: async (_a: string, action: string) => (asked.push(action), false) } as any;
     const tools = (harnessServer(d, 'chat') as any).instance._registeredTools;
     const res = await tools.write_agent.handler({ name: 'finanzen', source: '---\ndescription: F\ngrants: [bank]\n---\nHi' }, {});
-    expect(asked).toEqual(['Freigaben von Agent finanzen ändern']);
+    expect(asked).toEqual(['Agent finanzen speichern']);
     expect(res.content[0].text).toContain('abgelehnt');
     expect(written).toEqual([]);
     await tools.write_agent.handler({ name: 'finanzen', source: '---\ndescription: F\n---\nHi' }, {});
     expect(written).toEqual(['finanzen']);
     expect(asked).toHaveLength(1);
+    // Shell-Zugriff ohne Rückfrage hinzufügen braucht ebenfalls eine Freigabe.
+    await tools.write_agent.handler({ name: 'helfer', source: '---\ndescription: H\ntools: [Bash]\n---\nHi' }, {});
+    expect(asked).toHaveLength(2);
+    expect(written).toEqual(['finanzen']);
   });
 });
